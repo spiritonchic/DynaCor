@@ -171,7 +171,21 @@ def _build_datasets(args):
 
         args.num_org_samples = train_dataset.num_data
         args.num_samples = train_dataset.num_data + int(train_dataset.num_data * args.cor_rate)
-
+    elif args.dataset == 'bloodmnist':
+        from datasets.bloodmnist import bloodmnist_dataset_noisy
+        train_dataset = bloodmnist_dataset_noisy(
+            dataset='bloodmnist', root_dir=args.root_dir, mode='train',
+            transform=args.transforms, noise_type=args.noise_type,
+            noise_rate=args.noise_rate, noise_file=args.label_file_path,
+            cor_rate=args.cor_rate, random_state=args.random_state,
+        )
+        test_dataset = bloodmnist_dataset_noisy(
+            dataset='bloodmnist', root_dir=args.root_dir, mode='test',
+            transform=args.transforms,
+        )
+        args.num_org_samples = train_dataset.num_data
+        args.num_samples = train_dataset.num_data
+        return train_dataset, test_dataset
     elif args.dataset in ('cifar10', 'cifar100'):
         if args.net == 'clip':
             train_dataset = cifar_dataset_noisy_clip(
@@ -456,83 +470,81 @@ def eval_basedon_pair(args, net, loader, L):
     return f1, metric
 
 
-
-
 def run_clustering(args, recorder):
-    
     setup_seed(args.seed)
 
     dynamics, class_label_clean, class_label_noise, logit_idx = load_dynamics(recorder)
 
     # ═══════════════════════════════════════════════════════════
-    # BASELINES: SimiFeat-V и Avg.Encoder на CLIP-фичах
+    # BASELINES: SimiFeat-V и Avg.Encoder (только для CLIP-фич)
     # ═══════════════════════════════════════════════════════════
-    from sklearn.metrics import f1_score
-    from sklearn.metrics.pairwise import euclidean_distances
-    from sklearn.neighbors import NearestNeighbors
-    import pickle
+    if args.clip_rep_path is not None and os.path.exists(args.clip_rep_path):
+        from sklearn.metrics import f1_score
+        from sklearn.metrics.pairwise import euclidean_distances
+        from sklearn.neighbors import NearestNeighbors
+        import pickle
 
-    # ─── Загружаем CLIP-фичи ───
-    with open(args.clip_rep_path, 'rb') as f:
-        clip_reps = pickle.load(f)
-    train_feats = clip_reps['train'][0]  # (1263, 512)
-    train_labels = np.array(clip_reps['train'][1])  # (1263,)
+        # ─── Загружаем CLIP-фичи ───
+        with open(args.clip_rep_path, 'rb') as f:
+            clip_reps = pickle.load(f)
+        train_feats = clip_reps['train'][0]
+        train_labels = np.array(clip_reps['train'][1])
 
-    # ─── Истина: 1 = шумный, 0 = чистый (только оригиналы) ───
-    n_org = min(len(train_feats), args.num_org_samples)
-    noise_or_not_org = (
-            np.array(class_label_clean[:n_org]) != np.array(class_label_noise[:n_org])
-    ).astype(int)
+        # ─── Истина: 1 = шумный, 0 = чистый (только оригиналы) ───
+        n_org = min(len(train_feats), args.num_org_samples)
+        noise_or_not_org = (
+                np.array(class_label_clean[:n_org]) != np.array(class_label_noise[:n_org])
+        ).astype(int)
 
-    print(f"\n[baselines] n_org={n_org}, "
-          f"noise_rate={noise_or_not_org.mean():.3f}")
+        print(f"\n[baselines] n_org={n_org}, "
+              f"noise_rate={noise_or_not_org.mean():.3f}")
 
-    # ─── SimiFeat-V: kNN по CLIP-фичам ───
-    K = 20
-    nn = NearestNeighbors(n_neighbors=K + 1).fit(train_feats)
-    _, indices = nn.kneighbors(train_feats)
+        # ─── SimiFeat-V: kNN по CLIP-фичам ───
+        K = 20
+        nn = NearestNeighbors(n_neighbors=K + 1).fit(train_feats)
+        _, indices = nn.kneighbors(train_feats)
 
-    same_label_ratio = np.array([
-        (train_labels[indices[i, 1:]] == train_labels[i]).mean()
-        for i in range(len(train_feats))
-    ])
+        same_label_ratio = np.array([
+            (train_labels[indices[i, 1:]] == train_labels[i]).mean()
+            for i in range(len(train_feats))
+        ])
 
-    # Низкая доля = шумный
-    threshold_sf = np.quantile(same_label_ratio, 0.4)
-    pred_noisy_sf = (same_label_ratio <= threshold_sf).astype(int)
+        # Низкая доля = шумный
+        threshold_sf = np.quantile(same_label_ratio, 0.4)
+        pred_noisy_sf = (same_label_ratio <= threshold_sf).astype(int)
 
-    sf_f1 = f1_score(noise_or_not_org, pred_noisy_sf[:n_org])
-    print(f"{'=' * 60}")
-    print(f" SimiFeat-V Baseline: F1 = {sf_f1:.4f}")
-    print(f"{'=' * 60}")
+        sf_f1 = f1_score(noise_or_not_org, pred_noisy_sf[:n_org])
+        print(f"{'=' * 60}")
+        print(f" SimiFeat-V Baseline: F1 = {sf_f1:.4f}")
+        print(f"{'=' * 60}")
 
-    # ─── Avg.Encoder: расстояние до центроида класса ───
-    centroids = np.stack([
-        train_feats[train_labels == c].mean(axis=0)
-        for c in range(args.num_classes)
-    ])
+        # ─── Avg.Encoder: расстояние до центроида класса ───
+        centroids = np.stack([
+            train_feats[train_labels == c].mean(axis=0)
+            for c in range(args.num_classes)
+        ])
 
-    distances = np.array([
-        euclidean_distances(
-            train_feats[i:i + 1],
-            centroids[train_labels[i]:train_labels[i] + 1]
-        )[0, 0]
-        for i in range(len(train_feats))
-    ])
+        distances = np.array([
+            euclidean_distances(
+                train_feats[i:i + 1],
+                centroids[train_labels[i]:train_labels[i] + 1]
+            )[0, 0]
+            for i in range(len(train_feats))
+        ])
 
-    threshold_avg = np.quantile(distances, 0.6)
-    pred_noisy_avg = (distances >= threshold_avg).astype(int)
+        threshold_avg = np.quantile(distances, 0.6)
+        pred_noisy_avg = (distances >= threshold_avg).astype(int)
 
-    avg_f1 = f1_score(noise_or_not_org, pred_noisy_avg[:n_org])
-    print(f"{'=' * 60}")
-    print(f" Avg.Encoder Baseline: F1 = {avg_f1:.4f}")
-    print(f"{'=' * 60}\n")
+        avg_f1 = f1_score(noise_or_not_org, pred_noisy_avg[:n_org])
+        print(f"{'=' * 60}")
+        print(f" Avg.Encoder Baseline: F1 = {avg_f1:.4f}")
+        print(f"{'=' * 60}\n")
+    else:
+        print("\n[baselines] Пропущено: нет CLIP-фич (args.clip_rep_path is None)\n")
 
-
+    # ─── ДАЛЬШЕ ИДЕТ СТАНДАРТНЫЙ КОД DYNAcor ───
     cor_label, noise_label = get_label(args, class_label_clean, class_label_noise)
-
     L = lable_inform(cor_label, noise_label, logit_idx)
-
 
     dataset = cluster_dataset(dynamics, noise_label.tolist(), cor_label.tolist())
     org_loader = get_loader(dataset, 'original', shuffle=False, num_workers=args.num_workers)
@@ -544,14 +556,14 @@ def run_clustering(args, recorder):
     metric_init = 0
     optimal_f1 = 0
     optimal_epoch = 0
-        
+
     net = oneD_CNN_cluster(dynamics.shape[-1], dynamics.shape[1], args.rep_dim)
     net = net.cuda()
     optimizer = optim.Adam(net.parameters(), lr=0.00001, weight_decay=0.0001)
-    
-    c_noisy, c_clean  = init_centroid(args, net, cor_loader, org_loader)
-    net.centers.data = torch.cat((c_noisy, c_clean), dim=0).to(net.centers.device) # 2 x emb_dim 
-    f1_init, metric = eval_basedon_pair(args, net, all_loader_for_eval, L)    
+
+    c_noisy, c_clean = init_centroid(args, net, cor_loader, org_loader)
+    net.centers.data = torch.cat((c_noisy, c_clean), dim=0).to(net.centers.device)  # 2 x emb_dim
+    f1_init, metric = eval_basedon_pair(args, net, all_loader_for_eval, L)
 
     f1_inits += f1_init
     metric_init += metric
@@ -559,32 +571,29 @@ def run_clustering(args, recorder):
     metric_best = metric
     f1_best = f1_init
 
-
     for epoch in range(1, args.num_epochs_cluster + 1):
-
 
         l_cluster, l_sim = train_cluster(args, net, optimizer, all_loader, L)
 
         f1, metric = eval_basedon_pair(args, net, all_loader_for_eval, L)
-        
 
-        if f1> optimal_f1:
+        if f1 > optimal_f1:
             optimal_f1 = f1
             optimal_epoch = epoch
         if metric > metric_best:
             metric_best = metric
             epoch_best = epoch
             f1_best = f1
-        
-        print(f'|Clustering| {epoch},f1:{f1:.3f}, metric:{metric:.5f}, loss_cluster:{l_cluster:.5f},loss_sim:{l_sim:.5f}, optimal_f1:{optimal_f1*100:.2f}@{optimal_epoch} # Best Epoch {epoch_best}, metric: {metric_best:.5f}, F1:{f1_best*100:2f}')
-        
+
+        print(
+            f'|Clustering| {epoch},f1:{f1:.3f}, metric:{metric:.5f}, loss_cluster:{l_cluster:.5f},loss_sim:{l_sim:.5f}, optimal_f1:{optimal_f1 * 100:.2f}@{optimal_epoch} # Best Epoch {epoch_best}, metric: {metric_best:.5f}, F1:{f1_best * 100:2f}')
 
 
 def main(args):
 
     
     ######## Generation of input representations for classifier      
-    if args.dataset == 'breast_us':
+    if args.dataset in ('breast_us', 'bloodmnist'):
         args.modified_traindata_path = None
         if args.net == 'clip':
             if args.clip_rep_path is None or not os.path.exists(args.clip_rep_path):
