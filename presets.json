@@ -99,7 +99,7 @@
     "bloodmnist": {
       "num_classes": 8,
       "num_org_samples": 11959,
-      "batch_size": 512,
+      "batch_size": 64,
       "num_workers": 0,
       "label_file_path": "../data/bloodmnist/bloodmnist_noisy.pt",
       "add_eps_n": 0.001,
@@ -108,13 +108,23 @@
         "resnet": {
           "transforms": {
             "train": "transform_blood_weak",
-            "cor": "transform_blood_none",
+            "cor": "transform_blood_weak",
             "test": "transform_blood_none"
           },
           "num_epochs": 100,
           "lr": 0.01,
           "lr_scheduler": "multi",
           "resent_crop_size": 4
+        },
+        "clip": {
+          "transforms": {
+            "train": "transform_clip_none",
+            "cor": "transform_clip_flip",
+            "test": "transform_clip_none"
+          },
+          "num_epochs": 100,
+          "lr": 0.02,
+          "lr_scheduler": "cosine"
         }
       }
     }

@@ -28,7 +28,7 @@ def save_split_to_folder(dataset, split_name):
         if img_pil.mode != 'RGB':
             img_pil = img_pil.convert('RGB')
 
-        img_pil.save(os.path.join(class_dir, f'{idx}.png'))
+        img_pil.save(os.path.join(class_dir, f'{idx:06d}.png'))
 
 def inject_symmetric_noise(labels, noise_rate, num_classes):
     rng = np.random.RandomState(42)
@@ -50,8 +50,13 @@ if __name__ == "__main__":
     save_split_to_folder(val_ds, 'val')
     save_split_to_folder(test_ds, 'test')
 
+    from torchvision.datasets import ImageFolder
+
+    print("Чтение меток из папок для правильного порядка...")
+    train_folder = ImageFolder(root=os.path.join(ROOT_DIR, 'train'))
+    clean_labels = np.array(train_folder.targets)  # Теперь порядок строго 0,0,0...1,1,1...
+
     print("Генерация 20% симметричного шума...")
-    clean_labels = np.array([l[0] if isinstance(l, np.ndarray) else l for l in train_ds.labels])
     noisy_labels = inject_symmetric_noise(clean_labels, NOISE_RATE, NUM_CLASSES)
 
     human_labels = {
@@ -59,4 +64,4 @@ if __name__ == "__main__":
         "worse_label": noisy_labels,
     }
     torch.save(human_labels, OUT_PT_PATH)
-    print(f"Готово! Данные в {ROOT_DIR}, метки в {OUT_PT_PATH}")
+    print(f"Готово! Метки сохранены в {OUT_PT_PATH}")

@@ -172,17 +172,35 @@ def _build_datasets(args):
         args.num_org_samples = train_dataset.num_data
         args.num_samples = train_dataset.num_data + int(train_dataset.num_data * args.cor_rate)
     elif args.dataset == 'bloodmnist':
-        from datasets.bloodmnist import bloodmnist_dataset_noisy
-        train_dataset = bloodmnist_dataset_noisy(
-            dataset='bloodmnist', root_dir=args.root_dir, mode='train',
-            transform=args.transforms, noise_type=args.noise_type,
-            noise_rate=args.noise_rate, noise_file=args.label_file_path,
-            cor_rate=args.cor_rate, random_state=args.random_state,
-        )
-        test_dataset = bloodmnist_dataset_noisy(
-            dataset='bloodmnist', root_dir=args.root_dir, mode='test',
-            transform=args.transforms,
-        )
+        if args.net == 'clip':
+            from datasets.bloodmnist import bloodmnist_dataset_noisy_clip
+            train_dataset = bloodmnist_dataset_noisy_clip(
+                dataset='bloodmnist', root_dir=args.root_dir, mode='train',
+                transform=args.transforms,
+                noise_type=args.noise_type, noise_rate=args.noise_rate,
+                noise_file=args.label_file_path,
+                cor_rate=args.cor_rate, random_state=args.random_state,
+                clip_rep_path=args.clip_rep_path,
+            )
+            test_dataset = bloodmnist_dataset_noisy_clip(
+                dataset='bloodmnist', root_dir=args.root_dir, mode='test',
+                transform=args.transforms,
+                clip_rep_path=args.clip_rep_path,
+            )
+        else:
+            from datasets.bloodmnist import bloodmnist_dataset_noisy
+            train_dataset = bloodmnist_dataset_noisy(
+                dataset='bloodmnist', root_dir=args.root_dir, mode='train',
+                transform=args.transforms,
+                noise_type=args.noise_type, noise_rate=args.noise_rate,
+                noise_file=args.label_file_path,
+                cor_rate=args.cor_rate, random_state=args.random_state,
+            )
+            test_dataset = bloodmnist_dataset_noisy(
+                dataset='bloodmnist', root_dir=args.root_dir, mode='test',
+                transform=args.transforms,
+            )
+
         args.num_org_samples = train_dataset.num_data
         args.num_samples = train_dataset.num_data
         return train_dataset, test_dataset

@@ -215,11 +215,10 @@ class bloodmnist_dataset_noisy_clip(bloodmnist_dataset_noisy):
             self.num_data    = self.train_data.shape[0]
             feat_dim         = self.train_data.shape[1]
 
-        print(f"[breast_us-clip] mode={self.run_mode:5s} | "
+        print(f"[bloodmnist-clip] mode={self.run_mode:5s} | "
               f"num_data={self.num_data} | feat_dim={feat_dim}")
 
     def corrupting_process(self):
-        # cor-фичи уже посчитаны в prepare_clip_rep_breast_us.py
         self.cor_idx = self._get_cor_index()
 
         with open(self.clip_rep_path, "rb") as f:
