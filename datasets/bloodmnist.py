@@ -242,3 +242,9 @@ class bloodmnist_dataset_noisy_clip(bloodmnist_dataset_noisy):
             feature = self.test_data[index]
             target  = self.test_label[index]
             return feature, target
+
+    def __len__(self):
+        if self.run_mode != "test":
+            return len(self.train_data)
+        else:
+            return len(self.test_data)

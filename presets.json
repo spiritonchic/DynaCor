@@ -127,6 +127,38 @@
           "lr_scheduler": "cosine"
         }
       }
+    },
+    "pathmnist": {
+      "num_classes": 9,
+      "num_org_samples": 89996,
+      "batch_size": 64,
+      "num_workers": 0,
+      "label_file_path": "../data/pathmnist/pathmnist_noisy.pt",
+      "add_eps_n": 0.001,
+      "eps": 1e-06,
+      "configs": {
+        "resnet": {
+          "transforms": {
+            "train": "transform_path_weak",
+            "cor": "transform_path_weak",
+            "test": "transform_path_none"
+          },
+          "num_epochs": 20,
+          "lr": 0.01,
+          "lr_scheduler": "multi",
+          "resent_crop_size": 4
+        },
+        "clip": {
+          "transforms": {
+            "train": "transform_clip_none",
+            "cor": "transform_clip_flip",
+            "test": "transform_clip_none"
+          },
+          "num_epochs": 20,
+          "lr": 0.02,
+          "lr_scheduler": "cosine"
+        }
+      }
     }
   }
 }

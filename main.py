@@ -3,6 +3,7 @@ import argparse
 import random
 import json
 import torchvision
+import os
 
 import numpy as np
 import torch
@@ -202,7 +203,40 @@ def _build_datasets(args):
             )
 
         args.num_org_samples = train_dataset.num_data
-        args.num_samples = train_dataset.num_data
+        args.num_samples = len(train_dataset)
+        return train_dataset, test_dataset
+    elif args.dataset == 'pathmnist':
+        if args.net == 'clip':
+            from datasets.pathmnist import pathmnist_dataset_noisy_clip
+            train_dataset = pathmnist_dataset_noisy_clip(
+                dataset='pathmnist', root_dir=args.root_dir, mode='train',
+                transform=args.transforms,
+                noise_type=args.noise_type, noise_rate=args.noise_rate,
+                noise_file=args.label_file_path,
+                cor_rate=args.cor_rate, random_state=args.random_state,
+                clip_rep_path=args.clip_rep_path,
+            )
+            test_dataset = pathmnist_dataset_noisy_clip(
+                dataset='pathmnist', root_dir=args.root_dir, mode='test',
+                transform=args.transforms,
+                clip_rep_path=args.clip_rep_path,
+            )
+        else:
+            from datasets.pathmnist import pathmnist_dataset_noisy
+            train_dataset = pathmnist_dataset_noisy(
+                dataset='pathmnist', root_dir=args.root_dir, mode='train',
+                transform=args.transforms,
+                noise_type=args.noise_type, noise_rate=args.noise_rate,
+                noise_file=args.label_file_path,
+                cor_rate=args.cor_rate, random_state=args.random_state,
+            )
+            test_dataset = pathmnist_dataset_noisy(
+                dataset='pathmnist', root_dir=args.root_dir, mode='test',
+                transform=args.transforms,
+            )
+
+        args.num_org_samples = train_dataset.num_data
+        args.num_samples = len(train_dataset)
         return train_dataset, test_dataset
     elif args.dataset in ('cifar10', 'cifar100'):
         if args.net == 'clip':
@@ -259,8 +293,12 @@ def build_classifier(args):
     )
 
     if args.lr_scheduler == 'multi':
-        assert args.num_epochs > 90
-        milestones = [50, 60, 70, 80, 90]
+        # assert args.num_epochs > 90
+        if args.num_epochs > 90:
+            milestones = [50, 60, 70, 80, 90]
+        else:
+            # Для 20 эпох: снижаем LR на 10-й и 15-й эпохах
+            milestones = [int(args.num_epochs * 0.5), int(args.num_epochs * 0.75)]
         scheduler = MultiStepLR(optimizer, milestones=milestones, gamma=0.01)
     elif args.lr_scheduler == 'cosine':
         scheduler = CosineAnnealingLR(optimizer, T_max=args.num_epochs, eta_min=3e-7)
@@ -471,7 +509,7 @@ def eval_basedon_pair(args, net, loader, L):
     
     if args.cor_rate == 0:
         metric = 0
-        return f1, metric
+        return f1, metric, pred
     
     else:
         cor_n_pred = np.intersect1d(L.cor, bool2idx(noise_pred_bool))
@@ -484,8 +522,7 @@ def eval_basedon_pair(args, net, loader, L):
         else:
             metric = 0
 
-
-    return f1, metric
+    return f1, metric, pred
 
 
 def run_clustering(args, recorder):
@@ -581,23 +618,25 @@ def run_clustering(args, recorder):
 
     c_noisy, c_clean = init_centroid(args, net, cor_loader, org_loader)
     net.centers.data = torch.cat((c_noisy, c_clean), dim=0).to(net.centers.device)  # 2 x emb_dim
-    f1_init, metric = eval_basedon_pair(args, net, all_loader_for_eval, L)
+    f1_init, metric, pred = eval_basedon_pair(args, net, all_loader_for_eval, L)
 
     f1_inits += f1_init
     metric_init += metric
     epoch_best = 0
     metric_best = metric
     f1_best = f1_init
+    best_pred = pred
 
     for epoch in range(1, args.num_epochs_cluster + 1):
 
         l_cluster, l_sim = train_cluster(args, net, optimizer, all_loader, L)
 
-        f1, metric = eval_basedon_pair(args, net, all_loader_for_eval, L)
+        f1, metric, pred = eval_basedon_pair(args, net, all_loader_for_eval, L)
 
         if f1 > optimal_f1:
             optimal_f1 = f1
             optimal_epoch = epoch
+            best_pred = pred
         if metric > metric_best:
             metric_best = metric
             epoch_best = epoch
@@ -605,13 +644,15 @@ def run_clustering(args, recorder):
 
         print(
             f'|Clustering| {epoch},f1:{f1:.3f}, metric:{metric:.5f}, loss_cluster:{l_cluster:.5f},loss_sim:{l_sim:.5f}, optimal_f1:{optimal_f1 * 100:.2f}@{optimal_epoch} # Best Epoch {epoch_best}, metric: {metric_best:.5f}, F1:{f1_best * 100:2f}')
-
+    os.makedirs("./results", exist_ok=True)
+    np.save(f"./results/dynacor_mask_{args.dataset}_{args.net}.npy", best_pred)
+    print(f"[SAVE] Маска шума сохранена в ./results/dynacor_mask_{args.dataset}_{args.net}.npy")
 
 def main(args):
 
     
     ######## Generation of input representations for classifier      
-    if args.dataset in ('breast_us', 'bloodmnist'):
+    if args.dataset in ('breast_us', 'bloodmnist', 'pathmnist'):
         args.modified_traindata_path = None
         if args.net == 'clip':
             if args.clip_rep_path is None or not os.path.exists(args.clip_rep_path):
