@@ -235,7 +235,7 @@ def save_prepared(out_dir, split, noisy, clean, classes, meta):
     preset = {
         "breast_us": {
             "num_classes": num_classes,
-            "label_file_path": "../data/breast_us/breast_us_human.pt",
+            "label_file_path": "./data/breast_us/breast_us_human.pt",
 
             "configs": {
                 "resnet": {

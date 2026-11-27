@@ -22,7 +22,7 @@ from PIL import Image
 import clip
 
 
-DATASET_ROOT = "../data/breast_us"
+DATASET_ROOT = "./data/breast_us"
 OUTPUT_DIR   = "./data_rep/breast_us/clip"
 CLIP_MODEL   = "ViT-B/32"
 

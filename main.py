@@ -273,7 +273,12 @@ def build_classifier(args):
 
     # ─── Модель ───
     if 'resnet' in args.net:
-        model = ResNet34(args.num_classes)
+        if '50' in args.net:
+            model = ResNet50(args.num_classes)
+        elif '18' in args.net:
+            model = ResNet18(args.num_classes)
+        else:
+            model = ResNet34(args.num_classes)
         model = torch.nn.DataParallel(model).cuda()
     elif args.net == 'clip':
         model = MLP([512, 512], args.num_classes).cuda()

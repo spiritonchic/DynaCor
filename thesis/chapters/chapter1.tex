@@ -1,0 +1,61 @@
+\chapter{Introduction}
+\label{chap:introduction}
+
+\section{Background and Motivation}
+Deep learning has achieved strong results in image classification and other computer vision tasks, but its performance depends on the quality and representativeness of the training data. Labels may be incorrect because of annotation mistakes, ambiguous examples, systematic bias, or automatic data collection. When a model is optimized using incorrect targets, it can learn misleading associations and generalize poorly. Learning with noisy labels is therefore an important problem in modern machine learning \cite{song2023survey}.
+
+Label reliability is especially important in medical imaging. Image interpretation may require specialist knowledge, and experts can disagree when findings are ambiguous or subtle. Datasets can also contain uncertain labels, class imbalance, and differences in annotation protocols. These challenges make it important to evaluate noise-handling methods on medical data rather than relying exclusively on general-purpose image benchmarks \cite{karimi2020medical}.
+
+There are two related but distinct goals in this area. Robust-learning methods attempt to train a reliable classifier despite incorrect labels, whereas noisy-label detection methods estimate which individual training labels may be wrong. Detection can support a practical workflow in which suspicious examples are reviewed, corrected, down-weighted, or removed before a final model is trained. This thesis focuses on detection and evaluates its downstream effect on medical image classification.
+
+\section{Problem Statement}
+Popular approaches address noisy labels in different ways. Small-loss selection assumes that examples with lower loss are more likely to be correctly labeled during early training. Co-teaching uses two networks that exchange selected small-loss examples \cite{han2018coteaching}. DivideMix models the per-example loss distribution and combines data partitioning with semi-supervised learning \cite{li2020dividemix}. Symmetric Cross Entropy modifies the training objective to improve robustness to incorrect targets \cite{wang2019sce}. These methods provide complementary baselines: some identify or separate likely-clean examples, while others primarily make optimization more robust.
+
+A key starting point for this thesis is DynaCor, proposed by Kim et al. \cite{kim2024dynacor}. DynaCor detects incorrect labels from the dynamics of training signals: it deliberately corrupts labels to simulate noisy-label behaviour and learns discriminative representations of the resulting training trajectories. Rather than treating DynaCor as just another optional baseline, this thesis will use its central idea and pipeline as the methodological foundation.
+
+The proposed extension is to introduce Flow Matching into the modeling of training dynamics. The study will investigate whether a generative model learned over trajectory representations can complement or improve the representation-and-separation stage used to distinguish clean and corrupted examples. The exact integration point and scoring rule will be fixed after preliminary experiments; improvements are a hypothesis to test, not a guaranteed outcome.
+
+Flow Matching is a generative modeling framework that learns a time-dependent vector field along a probability path between distributions \cite{lipman2023flow}. In this project, it will be explored as a model of training-dynamics representations, rather than as a direct replacement for the medical image classifier. The central hypothesis is that a generative model of trajectories may improve noisy-label detection or provide a useful trade-off between detection quality and computational cost. This is a hypothesis to be tested, not an assumed result.
+
+\section{Aim and Objectives}
+The aim of this thesis is to extend the DynaCor framework with Flow Matching for modeling training dynamics and to evaluate the resulting noisy-label detector on medical image classification, with quantitative comparison against DynaCor and other established methods.
+
+The objectives are:
+\begin{enumerate}
+    \item Study and reproduce the core DynaCor pipeline, including synthetic label corruption and learning from training-signal dynamics.
+    \item Review complementary baselines for noisy-label learning, including small-loss selection, Co-teaching, DivideMix, and robust loss functions.
+    \item Select a medical image dataset with a suitable classification task and establish a reproducible data-processing and evaluation protocol.
+    \item Construct controlled noisy-label versions of the training set using specified noise rates and, where appropriate, symmetric and class-dependent corruption.
+    \item Extend DynaCor by integrating a Flow Matching model into the training-dynamics stage, and define a detection score or ranking procedure based on the resulting model.
+    \item Compare the proposed DynaCor+Flow Matching variant directly with the original DynaCor framework under the same experimental protocol.
+    \item Compare the proposed method with a standard cross-entropy baseline and selected established approaches, subject to implementation and computational feasibility.
+    \item Measure noisy-label detection performance using precision, recall, F1-score, AUROC, and AUPRC where the experimental setting supports these metrics.
+    \item Filter or reweight training examples using each method, retrain the same classifier under controlled conditions, and compare downstream medical image classification performance on an unchanged test set.
+    \item Report computational cost, sensitivity to noise rate and noise type, variability across random seeds, and limitations.
+\end{enumerate}
+
+\section{Research Questions}
+The thesis addresses the following research questions:
+\begin{enumerate}
+    \item Can Flow Matching improve the modeling of training-signal trajectories within the DynaCor framework?
+    \item Does the DynaCor+Flow Matching variant detect corrupted labels more accurately than the original DynaCor under matched conditions?
+    \item Does the proposed method identify corrupted labels more accurately than selected established noisy-label methods on a medical imaging task?
+    \item Does filtering or reweighting examples selected by the proposed method improve downstream classification compared with training on the original noisy dataset and with filtering based on baseline methods?
+    \item How do detection and classification results change with noise rate, corruption type, and class imbalance?
+    \item What additional computational cost does the Flow Matching component introduce, and can any reduction in repeated training offset that cost?
+\end{enumerate}
+
+\section{Expected Contributions}
+The expected contributions are: (1) an extension of DynaCor that integrates Flow Matching into the modeling of training dynamics for noisy-label detection; (2) a reproducible evaluation of the original DynaCor and the extended method on medical images under controlled label corruption; (3) a comparison with representative established methods; and (4) an analysis of detection quality, retained-data fraction, computational cost, and limitations. The experiments will determine whether these contributions lead to measurable improvements. No performance gain is assumed in advance.
+
+\section{Scope and Evaluation Plan}
+The initial experiments will use a medical image classification dataset that is accessible and suitable for controlled experiments. PathMNIST from the MedMNIST collection is a candidate because it provides a compact histopathology classification benchmark; the final choice will depend on the task requirements, available compute, and supervisor approval \cite{yang2023medmnist}. A second, more clinically complex dataset may be added if time and access permit.
+
+For controlled experiments, labels in the training split will be corrupted at several predefined rates, for example 10\%, 20\%, and 40\%. Symmetric noise will be considered first, with class-dependent or instance-dependent noise added if feasible. Validation and test splits will remain unchanged and will not be used to select noisy training examples. Since the corruption process is known, the originally clean and synthetically corrupted training labels can be used to evaluate detection quality.
+
+Each method will be evaluated in two stages. First, its scores or selections will be compared with the known corruption indicators. Second, the examples will be filtered or reweighted and the same classifier architecture will be retrained. The downstream results will be compared with a classifier trained on all noisy training examples and, where the dataset provides trustworthy labels, an oracle reference trained on clean labels. Comparisons will use matched data splits, architectures, training budgets, and retained-data fractions wherever possible. Experiments will be repeated with multiple random seeds and reported with means and standard deviations.
+
+The primary metrics will include precision, recall, F1-score, AUROC, and AUPRC for detection, and accuracy, macro-F1, and AUROC for downstream classification when appropriate for the task. Sensitivity and specificity may also be reported for clinically relevant binary settings. Training time, detection time, and GPU memory will be recorded to assess computational cost. Synthetic corruption provides controlled ground truth but does not fully reproduce real annotation errors; this limitation will be stated explicitly.
+
+\section{Thesis Structure}
+Chapter~\ref{chap:literature-review} reviews noisy-label learning, DynaCor as the methodological foundation, Flow Matching as the proposed extension, complementary baselines, and medical imaging considerations. Later chapters will specify the proposed method, experimental setup, results, and conclusions. Their final contents will be completed as the implementation and experiments progress.

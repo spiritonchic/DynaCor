@@ -90,7 +90,7 @@ class breast_us_dataset_noisy(cifar_dataset_noisy):
     # Загрузка
     # ─────────────────────────────────────────────
     def download(self, dataset):
-        # root_dir из presets = "../data", наш датасет лежит в подпапке breast_us
+        # root_dir из presets = "./data", наш датасет лежит в подпапке breast_us
         self.data_root = os.path.join(self.root_dir, "breast_us")
 
         self.base_folder = "images"

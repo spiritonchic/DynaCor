@@ -35,15 +35,15 @@ IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD  = [0.229, 0.224, 0.225]
 
 transform_blood_weak = transforms.Compose([
-    transforms.Resize((32, 32)),             # было 64
-    transforms.RandomCrop(32, padding=4),    # было 64
+    transforms.Resize((224, 224)),             # было 64
+    transforms.RandomCrop(224, padding=4),    # было 64
     transforms.RandomHorizontalFlip(),
     transforms.ToTensor(),
     transforms.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
 ])
 
 transform_blood_none = transforms.Compose([
-    transforms.Resize((32, 32)),             # было 64
+    transforms.Resize((224, 224)),             # было 64
     transforms.ToTensor(),
     transforms.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
 ])
@@ -109,32 +109,57 @@ class bloodmnist_dataset_noisy(cifar_dataset_noisy):
                 )
 
     def basic_process(self):
-        from torchvision.datasets import ImageFolder
-
+        # ЛЕНИВАЯ ЗАГРУЗКА
         if self.run_mode == "test":
-            # Для теста просто загружаем папку test
-            test_folder = ImageFolder(root=os.path.join(self.data_root, "test"))
-            self.num_data = len(test_folder)
-
-            # Конвертируем в numpy для совместимости с DynaCor
-            # (хотя можно и напрямую брать из folder)
-            self.test_data = []
-            self.test_label = []
-            for i in range(self.num_data):
-                img, lbl = test_folder[i]
-                self.test_data.append(np.array(img))
-                self.test_label.append(lbl)
+            self.test_folder = ImageFolder(root=os.path.join(self.data_root, "test"))
+            self.num_data = len(self.test_folder)
+            self.test_label = self.test_folder.targets
         else:
-            # Для тренировки загружаем папку train
-            train_folder = ImageFolder(root=os.path.join(self.data_root, "train"))
-            self.num_data = len(train_folder)
-            self.train_label = train_folder.targets  # чистые метки от ImageFolder
-            self.train_data = []
-            for i in range(self.num_data):
-                img, _ = train_folder[i]
-                self.train_data.append(np.array(img))
+            self.train_folder = ImageFolder(root=os.path.join(self.data_root, "train"))
+            self.num_data = len(self.train_folder)
+            self.train_label = list(self.train_folder.targets)
 
         print(f"[BloodMNIST] mode={self.run_mode:5s} | num_data={self.num_data} | classes={self.CLASSES}")
+
+    def corrupting_process(self):
+        self.cor_idx = self._get_cor_index()
+        cor_label_arr = np.array(self.train_label)[self.cor_idx]
+        cor_noise_label_arr = self.train_noisy_label_arr[self.cor_idx]
+
+        cor_noise_label_arr_corrupted, _ = noisify(
+            self.nb_classes, cor_noise_label_arr.tolist(), "sym", 1.0
+        )
+
+        self.train_label = self.train_label + cor_label_arr.tolist()
+        self.train_noisy_label = self.train_noisy_label + cor_noise_label_arr_corrupted.tolist()
+
+        cor_noise_or_not = cor_label_arr != cor_noise_label_arr_corrupted
+        self.noise_or_not = np.concatenate([self.noise_or_not, cor_noise_or_not])
+        print(f"corrupting ratio: {self.cor_rate:.0%}, overall noise_rate: {self.noise_or_not.mean():.2%}")
+
+    def __getitem__(self, index):
+        if self.run_mode == "train":
+            if index >= self.num_data:
+                img_idx = self.cor_idx[index - self.num_data]
+                img, _ = self.train_folder[img_idx]
+                target = self.train_noisy_label[index]
+                img = self.transform["cor"](img)
+            else:
+                img, _ = self.train_folder[index]
+                target = self.train_noisy_label[index]
+                img = self.transform["train"](img)
+            return img, target, index
+        else:
+            img, _ = self.test_folder[index]
+            target = self.test_label[index]
+            img = self.transform["test"](img)
+            return img, target
+
+    def __len__(self):
+        if self.run_mode != "test":
+            return len(self.train_label)
+        else:
+            return len(self.test_label)
 
     # ─────────────────────────────────────────────
     # Метки из .pt (перегружаем, чтобы срезать по train_idx)

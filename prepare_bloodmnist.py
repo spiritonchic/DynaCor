@@ -5,10 +5,10 @@ from PIL import Image
 from medmnist import BloodMNIST
 
 # --- Настройки ---
-ROOT_DIR = "../data/bloodmnist/BloodMNIST_clean"
+ROOT_DIR = "./data/bloodmnist/BloodMNIST_clean"
 NOISE_RATE = 0.2
 NUM_CLASSES = 8
-OUT_PT_PATH = "../data/bloodmnist/bloodmnist_noisy.pt"
+OUT_PT_PATH = "./data/bloodmnist/bloodmnist_noisy.pt"
 
 def save_split_to_folder(dataset, split_name):
     print(f"Сохранение {split_name} набора...")
@@ -42,9 +42,9 @@ def inject_symmetric_noise(labels, noise_rate, num_classes):
 
 if __name__ == "__main__":
     print("Скачивание BloodMNIST...")
-    train_ds = BloodMNIST(split='train', download=True, root='./data')
-    val_ds = BloodMNIST(split='val', download=True, root='./data')
-    test_ds = BloodMNIST(split='test', download=True, root='./data')
+    train_ds = BloodMNIST(split='train', download=True, root='./data', size=224)
+    val_ds = BloodMNIST(split='val', download=True, root='./data', size=224)
+    test_ds = BloodMNIST(split='test', download=True, root='./data', size=224)
 
     save_split_to_folder(train_ds, 'train')
     save_split_to_folder(val_ds, 'val')

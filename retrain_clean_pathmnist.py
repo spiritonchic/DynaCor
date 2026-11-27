@@ -43,7 +43,7 @@ def main(args):
     # Отрезаем испорченные копии (они в конце), оставляем только оригиналы.
     if args.net == 'resnet':
         import torchvision.datasets as datasets
-        data_root = f"../data/{args.dataset}/{args.dataset.capitalize()}_clean"
+        data_root = f"./data/{args.dataset}/{args.dataset.capitalize()}_clean"
         orig_len = len(datasets.ImageFolder(os.path.join(data_root, "train")))
     else:
         import pickle
@@ -63,7 +63,7 @@ def main(args):
 
     if args.net == 'resnet':
         print("\n2. Подготовка данных из папок (ResNet)...")
-        data_root = f"../data/{args.dataset}/{args.dataset.capitalize()}_clean"
+        data_root = f"./data/{args.dataset}/{args.dataset.capitalize()}_clean"
         transform = transforms.Compose([
             transforms.Resize((32, 32)),
             transforms.ToTensor(),

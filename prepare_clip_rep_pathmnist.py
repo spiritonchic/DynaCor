@@ -9,7 +9,7 @@ from PIL import Image
 import clip
 
 # --- ПУТИ К PATHMNIST ---
-DATASET_ROOT = "../data/pathmnist/PathMNIST_clean"
+DATASET_ROOT = "./data/pathmnist/PathMNIST_clean"
 OUTPUT_DIR   = "./data_rep/pathmnist/clip"
 CLIP_MODEL   = "ViT-B/32"
 

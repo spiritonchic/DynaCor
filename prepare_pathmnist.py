@@ -5,10 +5,10 @@ from PIL import Image
 from medmnist import PathMNIST
 from torchvision.datasets import ImageFolder
 
-ROOT_DIR = "../data/pathmnist/PathMNIST_clean"
+ROOT_DIR = "./data/pathmnist/PathMNIST_clean"
 NOISE_RATE = 0.2
 NUM_CLASSES = 9
-OUT_PT_PATH = "../data/pathmnist/pathmnist_noisy.pt"
+OUT_PT_PATH = "./data/pathmnist/pathmnist_noisy.pt"
 
 
 def save_split_to_folder(dataset, split_name):
@@ -38,6 +38,7 @@ def inject_noise(labels, rate, num_classes):
 
 
 if __name__ == "__main__":
+    print("Скачивание PathMNIST (если не скачан)...")
     train_ds = PathMNIST(split='train', download=True, root='./data')
     val_ds = PathMNIST(split='val', download=True, root='./data')
     test_ds = PathMNIST(split='test', download=True, root='./data')

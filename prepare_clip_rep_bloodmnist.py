@@ -20,7 +20,7 @@ from PIL import Image
 import clip
 
 
-DATASET_ROOT = "../data/bloodmnist/BloodMNIST_clean"
+DATASET_ROOT = "./data/bloodmnist/BloodMNIST_clean"
 OUTPUT_DIR   = "./data_rep/bloodmnist/clip"
 CLIP_MODEL   = "ViT-B/32"
 

@@ -14,8 +14,8 @@ from PIL import Image
 from models import ResNet34
 
 # --- Конфигурация ---
-DATASET_DIR = "../data/bloodmnist/BloodMNIST_clean/train"
-LABEL_FILE_PATH = "../data/bloodmnist/bloodmnist_noisy.pt"
+DATASET_DIR = "./data/bloodmnist/BloodMNIST_clean/train"
+LABEL_FILE_PATH = "./data/bloodmnist/bloodmnist_noisy.pt"
 
 N_SPLITS = 5
 BATCH_SIZE = 64

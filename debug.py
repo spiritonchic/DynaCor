@@ -8,11 +8,11 @@ def main():
     print("=== ЗАГРУЗКА ДАТАСЕТА ===")
     ds = bloodmnist_dataset_noisy(
         dataset='bloodmnist',
-        root_dir='../data',
+        root_dir='./data',
         mode='train',
         transform={'train': 'transform_blood_weak', 'test': 'transform_blood_none'},
         noise_type='human_worst',
-        noise_file='../data/bloodmnist/bloodmnist_noisy.pt',
+        noise_file='./data/bloodmnist/bloodmnist_noisy.pt',
         cor_rate=0
     )
 

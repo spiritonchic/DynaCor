@@ -13,7 +13,7 @@ from datasets.breast_us import breast_us_dataset_noisy_clip
 from models import MLP
 
 # --- Конфигурация ---
-DATASET_ROOT = "../data/breast_us"
+DATASET_ROOT = "./data/breast_us"
 CLIP_REP_PATH = "./data_rep/breast_us/clip/none_flip.pth"
 LABEL_FILE_PATH = os.path.join(DATASET_ROOT, "breast_us_human.pt")
 NOISE_TYPE = "human_worst"  # Ключ из .pt файла
@@ -51,7 +51,7 @@ def main():
     # Мы используем CLIP-версию датасета, так как она возвращает готовые эмбеддинги
     train_dataset = breast_us_dataset_noisy_clip(
         dataset='breast_us',
-        root_dir='../data',  # root_dir не используется в CLIP-версии, но требуется сигнатурой
+        root_dir='./data',  # root_dir не используется в CLIP-версии, но требуется сигнатурой
         mode='train',
         transform=None,  # Не нужен, так как работаем с фичами
         noise_type=NOISE_TYPE,

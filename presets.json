@@ -1,7 +1,7 @@
 {
   "seed": 0,
   "random_state": 0,
-  "root_dir": "../data",
+  "root_dir": "./data",
   "save_dir": "./data_rep",
   "result_dir": "./results",
   "num_workers": 1,
@@ -69,7 +69,7 @@
       "num_classes": 3,
       "num_org_samples": 1263,
       "batch_size": 128,
-      "label_file_path": "../data/breast_us/breast_us_human.pt",
+      "label_file_path": "./data/breast_us/breast_us_human.pt",
       "add_eps_n": 1e-3,
       "eps": 1e-6,
       "configs": {
@@ -99,9 +99,9 @@
     "bloodmnist": {
       "num_classes": 8,
       "num_org_samples": 11959,
-      "batch_size": 64,
-      "num_workers": 0,
-      "label_file_path": "../data/bloodmnist/bloodmnist_noisy.pt",
+      "batch_size": 2,
+      "num_workers": 4,
+      "label_file_path": "./data/bloodmnist/bloodmnist_noisy.pt",
       "add_eps_n": 0.001,
       "eps": 1e-06,
       "configs": {
@@ -131,9 +131,9 @@
     "pathmnist": {
       "num_classes": 9,
       "num_org_samples": 89996,
-      "batch_size": 64,
-      "num_workers": 0,
-      "label_file_path": "../data/pathmnist/pathmnist_noisy.pt",
+        "batch_size": 128,
+      "num_workers": 4,
+      "label_file_path": "./data/pathmnist/pathmnist_noisy.pt",
       "add_eps_n": 0.001,
       "eps": 1e-06,
       "configs": {
@@ -143,7 +143,7 @@
             "cor": "transform_path_weak",
             "test": "transform_path_none"
           },
-          "num_epochs": 20,
+          "num_epochs": 100,
           "lr": 0.01,
           "lr_scheduler": "multi",
           "resent_crop_size": 4
@@ -154,7 +154,7 @@
             "cor": "transform_clip_flip",
             "test": "transform_clip_none"
           },
-          "num_epochs": 20,
+          "num_epochs": 100,
           "lr": 0.02,
           "lr_scheduler": "cosine"
         }
