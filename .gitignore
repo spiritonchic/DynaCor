@@ -5,3 +5,4 @@ breast_cancer_us
 .env
 .idea
 data
+.venv
