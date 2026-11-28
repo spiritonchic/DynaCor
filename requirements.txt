@@ -1,0 +1,23 @@
+# Основные библиотеки для глубокого обучения
+torch>=2.0.0
+torchvision>=0.15.0
+
+# Работа с данными и метриками
+numpy
+pandas
+scikit-learn
+scipy
+Pillow
+
+# Загрузка медицинских датасетов (BloodMNIST, PathMNIST)
+medmnist
+
+# Библиотека для детекции шума (Cleanlab - baseline)
+cleanlab
+
+# Зависимости для работы OpenAI CLIP
+ftfy
+regex
+
+# Утилиты (прогресс-бары и т.д.)
+tqdm
