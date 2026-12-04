@@ -1,16 +1,30 @@
 import os
+import argparse
 import numpy as np
 import torch
 from PIL import Image
 from medmnist import BloodMNIST
+from torchvision.datasets import ImageFolder
+from datasets.utils_data import noisify
 
 # --- Настройки ---
-ROOT_DIR = "./data/bloodmnist/BloodMNIST_clean"
+DATA_DIR = "./data"
+ROOT_DIR = os.path.join(DATA_DIR, "bloodmnist", "BloodMNIST_clean")
 NOISE_RATE = 0.2
 NUM_CLASSES = 8
-OUT_PT_PATH = "./data/bloodmnist/bloodmnist_noisy.pt"
+OUT_PT_PATH = os.path.join(DATA_DIR, "bloodmnist", "bloodmnist_noisy.pt")
 
 def save_split_to_folder(dataset, split_name):
+    split_dir = os.path.join(ROOT_DIR, split_name)
+    existing = sum(
+        filename.lower().endswith(".png")
+        for _, _, filenames in os.walk(split_dir)
+        for filename in filenames
+    )
+    if existing == len(dataset):
+        print(f"Набор {split_name} уже подготовлен ({existing} изображений), пропускаю сохранение.")
+        return
+
     print(f"Сохранение {split_name} набора...")
     for idx in range(len(dataset)):
         img, label = dataset[idx]
@@ -30,21 +44,26 @@ def save_split_to_folder(dataset, split_name):
 
         img_pil.save(os.path.join(class_dir, f'{idx:06d}.png'))
 
-def inject_symmetric_noise(labels, noise_rate, num_classes):
-    rng = np.random.RandomState(42)
-    noisy = labels.copy()
-    n_noisy = int(len(noisy) * noise_rate)
-    idx = rng.choice(len(noisy), n_noisy, replace=False)
-    for i in idx:
-        candidates = [c for c in range(num_classes) if c != labels[i]]
-        noisy[i] = rng.choice(candidates)
-    return noisy
+def main():
+    global DATA_DIR, ROOT_DIR, OUT_PT_PATH
 
-if __name__ == "__main__":
-    print("Скачивание BloodMNIST...")
-    train_ds = BloodMNIST(split='train', download=True, root='./data', size=224)
-    val_ds = BloodMNIST(split='val', download=True, root='./data', size=224)
-    test_ds = BloodMNIST(split='test', download=True, root='./data', size=224)
+    parser = argparse.ArgumentParser(description="Загрузить и подготовить BloodMNIST с симметричным шумом")
+    parser.add_argument("--noise-rate", type=float, default=NOISE_RATE)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--data-dir", default=DATA_DIR)
+    args = parser.parse_args()
+
+    if not 0 <= args.noise_rate < 1:
+        parser.error("--noise-rate должен быть в диапазоне [0, 1)")
+
+    DATA_DIR = args.data_dir
+    ROOT_DIR = os.path.join(DATA_DIR, "bloodmnist", "BloodMNIST_clean")
+    OUT_PT_PATH = os.path.join(DATA_DIR, "bloodmnist", "bloodmnist_noisy.pt")
+
+    print("Загрузка BloodMNIST (224x224)...")
+    train_ds = BloodMNIST(split='train', download=True, root=DATA_DIR, size=224)
+    val_ds = BloodMNIST(split='val', download=True, root=DATA_DIR, size=224)
+    test_ds = BloodMNIST(split='test', download=True, root=DATA_DIR, size=224)
 
     save_split_to_folder(train_ds, 'train')
     save_split_to_folder(val_ds, 'val')
@@ -52,16 +71,30 @@ if __name__ == "__main__":
 
     from torchvision.datasets import ImageFolder
 
-    print("Чтение меток из папок для правильного порядка...")
+    print("Чтение меток в порядке ImageFolder...")
     train_folder = ImageFolder(root=os.path.join(ROOT_DIR, 'train'))
-    clean_labels = np.array(train_folder.targets)  # Теперь порядок строго 0,0,0...1,1,1...
+    clean_labels = np.asarray(train_folder.targets, dtype=np.int64)
 
-    print("Генерация 20% симметричного шума...")
-    noisy_labels = inject_symmetric_noise(clean_labels, NOISE_RATE, NUM_CLASSES)
-
-    human_labels = {
+    if args.noise_rate == 0:
+        noisy_labels, actual_rate = clean_labels.copy(), 0.0
+    else:
+        noisy_labels, actual_rate = noisify(
+            NUM_CLASSES,
+            clean_labels.tolist(),
+            noise_type="sym",
+            noise_rate=args.noise_rate,
+            random_state=args.seed,
+        )
+    torch.save({
         "clean_label": clean_labels,
-        "worse_label": noisy_labels,
-    }
-    torch.save(human_labels, OUT_PT_PATH)
-    print(f"Готово! Метки сохранены в {OUT_PT_PATH}")
+        "sym_label": np.asarray(noisy_labels, dtype=np.int64),
+        "noise_rate": float(args.noise_rate),
+        "actual_noise_rate": float(actual_rate),
+        "seed": int(args.seed),
+    }, OUT_PT_PATH)
+    print(f"Симметричный шум: задано {args.noise_rate:.2%}, фактически {actual_rate:.2%}")
+    print(f"Метки сохранены в {OUT_PT_PATH}")
+
+
+if __name__ == "__main__":
+    main()

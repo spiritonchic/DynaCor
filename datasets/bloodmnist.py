@@ -121,6 +121,34 @@ class bloodmnist_dataset_noisy(cifar_dataset_noisy):
 
         print(f"[BloodMNIST] mode={self.run_mode:5s} | num_data={self.num_data} | classes={self.CLASSES}")
 
+    def noisy_process(self):
+        # BloodMNIST's synthetic noise is generated during preparation and stored
+        # under an explicit `sym_label` key; it is not a human annotation source.
+        if self.noise_type != "sym":
+            return super().noisy_process()
+
+        label_data = torch.load(self.noise_file, map_location="cpu")
+        clean_labels = np.asarray(label_data["clean_label"], dtype=np.int64)
+        if not np.array_equal(clean_labels, np.asarray(self.train_label, dtype=np.int64)):
+            raise ValueError("Метки в bloodmnist_noisy.pt не совпадают с порядком ImageFolder; запустите prepare_bloodmnist.py заново.")
+        if not np.isclose(float(label_data["noise_rate"]), float(self.noise_rate)):
+            raise ValueError(
+                f"В файле подготовлен noise_rate={label_data['noise_rate']}, "
+                f"а запрошен {self.noise_rate}. Запустите единый run_bloodmnist.py "
+                "с нужным --noise-rate."
+            )
+        if int(label_data["seed"]) != int(self.random_state):
+            raise ValueError("Seed шума не совпадает. Запустите run_bloodmnist.py с тем же --seed.")
+
+        self.train_noisy_label_arr = np.asarray(label_data["sym_label"], dtype=np.int64)
+        if len(self.train_noisy_label_arr) != self.num_data:
+            raise ValueError("Размер sym_label не совпадает с размером BloodMNIST train.")
+        self.train_noisy_label = self.train_noisy_label_arr.tolist()
+        self.noise_or_not = self.train_noisy_label_arr != clean_labels
+        actual_rate = float(self.noise_or_not.mean())
+        print(f"noise_type: sym, noise_ratio(setting):{self.noise_rate:.2%}, actual noise_ratio: {actual_rate:.2%}")
+        self.noise_rate = actual_rate
+
     def corrupting_process(self):
         self.cor_idx = self._get_cor_index()
         cor_label_arr = np.array(self.train_label)[self.cor_idx]

@@ -54,7 +54,7 @@ def update_args(cmdline_args, jsonFile):
         if "configs" in jsonFile:
             jsonFile = jsonFile["configs"]
 
-    args.update(cmdline_args.__dict__)
+    args.update({k: v for k, v in cmdline_args.__dict__.items() if v is not None})
 
     for k, v in args.items():
         if k.split('_')[-1] =='dir':
@@ -112,6 +112,12 @@ def update_dynamics_path(args, prefix=''):
 
 
     file_name = f'{prefix}{args.net}_{noise_str}_{cor_str}_{args.lr}{args.lr_scheduler}_{args.num_epochs}ep.p'
+    # Keep standard torchvision ResNet50 dynamics separate from files generated
+    # by the previous project-specific ResNet50 implementation.
+    if args.net == 'resnet50':
+        file_name = f'torchvision_{file_name}'
+    if args.dataset == 'bloodmnist':
+        file_name = file_name.replace('.p', f'_bs{args.batch_size}_seed{args.seed}.p')
 
     args.dynamics_path = os.path.join(dynamics_dir, file_name)
     print("Dynamic_path:", args.dynamics_path)

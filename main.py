@@ -40,6 +40,11 @@ def load_args():
     parser.add_argument('--noise_rate', type=float, default=0.6)
     parser.add_argument('--cor_rate', type=float, default=0.10)
     parser.add_argument('--alpha', type=float, default=0.5)
+    parser.add_argument('--batch_size', type=int, default=None)
+    parser.add_argument('--num_epochs', type=int, default=None)
+    parser.add_argument('--num_workers', type=int, default=None)
+    parser.add_argument('--seed', type=int, default=None)
+    parser.add_argument('--random_state', type=int, default=None)
     
     parser.add_argument('--cfg_file', type=str, default="./presets.json" )
 
@@ -274,7 +279,13 @@ def build_classifier(args):
     # ─── Модель ───
     if 'resnet' in args.net:
         if '50' in args.net:
-            model = ResNet50(args.num_classes)
+            # Use the standard ImageNet-style ResNet50 for 224x224 medical images.
+            # The project-defined ResNet50 keeps CIFAR-sized feature maps and is
+            # prohibitively expensive at this resolution.
+            model = torchvision.models.resnet50(
+                weights=None,
+                num_classes=args.num_classes,
+            )
         elif '18' in args.net:
             model = ResNet18(args.num_classes)
         else:
@@ -382,8 +393,8 @@ def generate_dynamics(args, saving_dynamics=True):
         clean_labels = np.array(train_loader.dataset.train_label)
         noise_or_not = (noisy_labels != clean_labels).astype(int)
 
-        # Порог по квантилю (мы знаем долю шума = 40%)
-        threshold = np.quantile(aum_scores, 0.4)
+        # Порог по фактической доле шумных меток в исходном и corrupt наборах.
+        threshold = np.quantile(aum_scores, noise_or_not.mean())
         pred_noisy = (aum_scores <= threshold).astype(int)
 
         aum_f1 = f1_score(noise_or_not, pred_noisy)

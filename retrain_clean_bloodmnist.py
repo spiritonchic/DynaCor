@@ -1,6 +1,7 @@
 import os
 import pickle
 import argparse
+import copy
 import numpy as np
 import torch
 import torch.nn as nn
@@ -9,10 +10,11 @@ from torch.utils.data import DataLoader, Subset, Dataset
 from torchvision.datasets import ImageFolder
 from torchvision import transforms
 from models import ResNet34, MLP
+from torchvision.models import resnet50 as torchvision_resnet50
 
 # --- Настройки по умолчанию ---
 DATASET = "bloodmnist"
-MASK_PATH = f"./results/dynacor_mask_{DATASET}_resnet34.npy"
+MASK_PATH = f"./results/dynacor_mask_{DATASET}_resnet50.npy"
 NUM_CLASSES = 8  # BloodMNIST имеет 8 классов
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -45,7 +47,8 @@ def main(args):
     clean_dir_name = DATASET_DIRS.get(args.dataset, args.dataset.capitalize() + "_clean")
 
     # Отрезаем испорченные копии (cor), если они есть в маске
-    if args.net == 'resnet':
+    is_resnet = args.net in ('resnet34', 'resnet50')
+    if is_resnet:
         data_root = f"./data/{args.dataset}/{clean_dir_name}"
         orig_len = len(ImageFolder(os.path.join(data_root, "train")))
     else:
@@ -62,7 +65,7 @@ def main(args):
     print(f"   DynaCor отфильтровал {mask.sum()} шумных меток.")
     print(f"   Осталось для обучения: {len(clean_indices)} из {len(mask)} картинок.")
 
-    if args.net == 'resnet':
+    if is_resnet:
         print("\n2. Подготовка данных из папок (ResNet)...")
         data_root = f"./data/{args.dataset}/{clean_dir_name}"
 
@@ -73,10 +76,14 @@ def main(args):
             transforms.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
         ])
         train_ds_full = ImageFolder(os.path.join(data_root, "train"), transform=transform)
+        val_ds = ImageFolder(os.path.join(data_root, "val"), transform=transform)
         test_ds = ImageFolder(os.path.join(data_root, "test"), transform=transform)
 
         train_ds = Subset(train_ds_full, clean_indices)
-        model = ResNet34(NUM_CLASSES).to(DEVICE)
+        if args.net == 'resnet50':
+            model = torchvision_resnet50(weights=None, num_classes=NUM_CLASSES).to(DEVICE)
+        else:
+            model = ResNet34(NUM_CLASSES).to(DEVICE)
 
     elif args.net == 'clip':
         print("\n2. Подготовка CLIP-фич...")
@@ -97,13 +104,21 @@ def main(args):
     else:
         raise ValueError("Неизвестная сеть. Выберите 'resnet' или 'clip'.")
 
-    # Для 224x224 на 6 ГБ VRAM batch_size=16 безопаснее, чем 128
-    safe_batch_size = min(args.batch_size, 16) if args.net == 'resnet' else args.batch_size
+    # Keep the older high-resolution CIFAR-style ResNet34 conservative;
+    # the standard ResNet50 fits a larger batch on a 6 GiB GPU.
+    if args.net == 'resnet34':
+        safe_batch_size = min(args.batch_size, 4)
+    elif args.net == 'resnet50':
+        safe_batch_size = min(args.batch_size, 32)
+    else:
+        safe_batch_size = args.batch_size
 
     train_loader = DataLoader(train_ds, batch_size=safe_batch_size, shuffle=True, num_workers=4)
+    if is_resnet:
+        val_loader = DataLoader(val_ds, batch_size=safe_batch_size, shuffle=False, num_workers=4)
     test_loader = DataLoader(test_ds, batch_size=safe_batch_size, shuffle=False, num_workers=4)
 
-    print(f"\n3. Обучение {args.net.upper()} на {len(train_ds)} очищенных примерах (Batch Size: {safe_batch_size})...")
+    print(f"\n3. Обучение {args.net.upper()} на {len(train_ds)} отфильтрованных примерах (Batch Size: {safe_batch_size})...")
     print(f"{'=' * 60}")
 
     optimizer = optim.SGD(model.parameters(), lr=0.01, momentum=0.9, weight_decay=5e-4)
@@ -113,7 +128,8 @@ def main(args):
     criterion = nn.CrossEntropyLoss()
     scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
 
-    best_acc = 0.0
+    best_val_acc = 0.0
+    best_state = None
 
     for epoch in range(args.epochs):
         # === ТРЕНИРОВКА ===
@@ -130,31 +146,49 @@ def main(args):
         scheduler.step()
         train_loss = train_loss / len(train_ds)
 
-        # === ТЕСТИРОВАНИЕ ===
+        # Выбираем checkpoint по validation; test используем только один раз в конце.
         model.eval()
         correct, total = 0, 0
         with torch.no_grad():
-            for imgs, labels in test_loader:
+            eval_loader = val_loader if is_resnet else test_loader
+            for imgs, labels in eval_loader:
                 imgs, labels = imgs.to(DEVICE), labels.to(DEVICE)
                 _, pred = model(imgs).max(1)
                 total += labels.size(0)
                 correct += (pred == labels).sum().item()
 
-        test_acc = 100 * correct / total
-        if test_acc > best_acc:
-            best_acc = test_acc
+        val_acc = 100 * correct / total
+        if val_acc > best_val_acc:
+            best_val_acc = val_acc
+            if is_resnet:
+                best_state = copy.deepcopy(model.state_dict())
 
         print(
-            f"Эпоха {epoch + 1:02d}/{args.epochs} | Loss: {train_loss:.4f} | Test Acc: {test_acc:.2f}% (Best: {best_acc:.2f}%)")
+            f"Эпоха {epoch + 1:02d}/{args.epochs} | Loss: {train_loss:.4f} | "
+            f"Val Acc: {val_acc:.2f}% (Best: {best_val_acc:.2f}%)")
+
+    if is_resnet and best_state is not None:
+        model.load_state_dict(best_state)
+
+    model.eval()
+    correct, total = 0, 0
+    with torch.no_grad():
+        for imgs, labels in test_loader:
+            imgs, labels = imgs.to(DEVICE), labels.to(DEVICE)
+            pred = model(imgs).argmax(dim=1)
+            total += labels.size(0)
+            correct += (pred == labels).sum().item()
+    test_acc = 100 * correct / total
 
     print(f"{'=' * 60}")
-    print(f"ИТОГ: Максимальная точность ({args.net.upper()}) на чистом тесте: {best_acc:.2f}%")
+    print(f"Лучшая точность на validation: {best_val_acc:.2f}%")
+    print(f"ИТОГ: Test accuracy ({args.net.upper()}) на отфильтрованном train: {test_acc:.2f}%")
     print(f"{'=' * 60}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument('--net', type=str, default='resnet', choices=['resnet', 'clip'], help='Какую модель обучать')
+    parser.add_argument('--net', type=str, default='resnet50', choices=['resnet34', 'resnet50', 'clip'], help='Какую модель обучать')
     parser.add_argument('--dataset', type=str, default='bloodmnist', help='Название датасета')
     parser.add_argument('--mask_path', type=str, default=None, help='Путь к маске шума')
     parser.add_argument('--batch_size', type=int, default=16, help='Batch size')
@@ -162,6 +196,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.mask_path is None:
-        args.mask_path = f"./results/dynacor_mask_{args.dataset}_resnet34.npy"
+        args.mask_path = f"./results/dynacor_mask_{args.dataset}_{args.net}.npy"
 
     main(args)
