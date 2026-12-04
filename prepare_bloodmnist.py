@@ -86,8 +86,9 @@ def main():
             random_state=args.seed,
         )
     torch.save({
-        "clean_label": clean_labels,
-        "sym_label": np.asarray(noisy_labels, dtype=np.int64),
+        # Primitive lists load with PyTorch's safe weights_only=True default.
+        "clean_label": clean_labels.tolist(),
+        "sym_label": np.asarray(noisy_labels, dtype=np.int64).tolist(),
         "noise_rate": float(args.noise_rate),
         "actual_noise_rate": float(actual_rate),
         "seed": int(args.seed),
