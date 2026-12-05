@@ -5,7 +5,7 @@ import torch
 from PIL import Image
 from medmnist import BloodMNIST
 from torchvision.datasets import ImageFolder
-from datasets.utils_data import noisify
+from datasets.utils_data import noisify, noisify_instance_images
 
 # --- Настройки ---
 DATA_DIR = "./data"
@@ -47,8 +47,9 @@ def save_split_to_folder(dataset, split_name):
 def main():
     global DATA_DIR, ROOT_DIR, OUT_PT_PATH
 
-    parser = argparse.ArgumentParser(description="Загрузить и подготовить BloodMNIST с симметричным шумом")
+    parser = argparse.ArgumentParser(description="Загрузить и подготовить BloodMNIST с выбранным типом шума")
     parser.add_argument("--noise-rate", type=float, default=NOISE_RATE)
+    parser.add_argument("--noise-type", choices=("sym", "instance"), default="sym")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--data-dir", default=DATA_DIR)
     args = parser.parse_args()
@@ -77,6 +78,11 @@ def main():
 
     if args.noise_rate == 0:
         noisy_labels, actual_rate = clean_labels.copy(), 0.0
+    elif args.noise_type == "instance":
+        noisy_labels, actual_rate = noisify_instance_images(
+            [path for path, _ in train_folder.samples], clean_labels,
+            args.noise_rate, NUM_CLASSES, random_state=args.seed,
+        )
     else:
         noisy_labels, actual_rate = noisify(
             NUM_CLASSES,
@@ -88,12 +94,14 @@ def main():
     torch.save({
         # Primitive lists load with PyTorch's safe weights_only=True default.
         "clean_label": clean_labels.tolist(),
-        "sym_label": np.asarray(noisy_labels, dtype=np.int64).tolist(),
+        f"{args.noise_type}_label": np.asarray(noisy_labels, dtype=np.int64).tolist(),
+        "noise_type": args.noise_type,
         "noise_rate": float(args.noise_rate),
         "actual_noise_rate": float(actual_rate),
         "seed": int(args.seed),
     }, OUT_PT_PATH)
-    print(f"Симметричный шум: задано {args.noise_rate:.2%}, фактически {actual_rate:.2%}")
+    noise_name = "IDN" if args.noise_type == "instance" else "симметричный шум"
+    print(f"{noise_name}: задано {args.noise_rate:.2%}, фактически {actual_rate:.2%}")
     print(f"Метки сохранены в {OUT_PT_PATH}")
 
 

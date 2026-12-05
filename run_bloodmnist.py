@@ -21,6 +21,8 @@ def main():
         description="Подготовить BloodMNIST, запустить DynaCor и оценить классификатор после фильтрации"
     )
     parser.add_argument("--noise-rate", type=float, default=0.2)
+    parser.add_argument("--noise-type", choices=("sym", "instance"), default="sym",
+                        help="Тип шума для обучения DynaCor (instance = IDN)")
     parser.add_argument("--cor-rate", type=float, default=0.1)
     parser.add_argument("--batch-size", type=int, default=24)
     parser.add_argument("--epochs", type=int, default=100, help="Эпохи генерации dynamics")
@@ -65,15 +67,16 @@ def main():
             "1/3 · Скачивание и подготовка BloodMNIST"
         run_step(prep_title, [
             py, "-u", "prepare_bloodmnist.py",
-            "--noise-rate", str(args.noise_rate), "--seed", str(args.seed),
+            "--noise-rate", str(args.noise_rate), "--noise-type", args.noise_type,
+            "--seed", str(args.seed),
         ])
 
     if not args.no_filter and not args.eval_only:
-        run_step("2/3 · DynaCor с симметричным шумом", [
+        run_step(f"2/3 · DynaCor с шумом {args.noise_type}", [
             py, "-u", "main.py",
             "--dataset", "bloodmnist",
             "--net", "resnet50",
-            "--noise_type", "sym",
+            "--noise_type", args.noise_type,
             "--noise_rate", str(args.noise_rate),
             "--cor_rate", str(args.cor_rate),
             "--batch_size", str(args.batch_size),

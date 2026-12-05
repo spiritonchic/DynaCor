@@ -9,7 +9,7 @@ from PIL import Image
 from medmnist import DermaMNIST
 from torchvision.datasets import ImageFolder
 
-from datasets.utils_data import noisify
+from datasets.utils_data import noisify, noisify_instance_images
 
 
 def save_split(dataset, output_root, split):
@@ -36,6 +36,7 @@ def save_split(dataset, output_root, split):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--noise-rate", type=float, default=0.2)
+    parser.add_argument("--noise-type", choices=("sym", "instance"), default="sym")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--data-dir", default="./data")
     args = parser.parse_args()
@@ -58,21 +59,29 @@ def main():
         raise RuntimeError(f"Ожидались классы 0..6, получены {train_folder.classes}")
     clean = np.asarray(train_folder.targets, dtype=np.int64)
     if args.noise_rate:
-        noisy, actual_rate = noisify(
-            7, clean.tolist(), "sym", args.noise_rate, random_state=args.seed
-        )
+        if args.noise_type == "instance":
+            noisy, actual_rate = noisify_instance_images(
+                [path for path, _ in train_folder.samples], clean,
+                args.noise_rate, 7, random_state=args.seed,
+            )
+        else:
+            noisy, actual_rate = noisify(
+                7, clean.tolist(), "sym", args.noise_rate, random_state=args.seed
+            )
     else:
         noisy, actual_rate = clean.copy(), 0.0
     label_path = os.path.join(dataset_root, "dermamnist_noisy.pt")
     torch.save({
         "clean_label": clean.tolist(),
-        "sym_label": np.asarray(noisy, dtype=np.int64).tolist(),
+        f"{args.noise_type}_label": np.asarray(noisy, dtype=np.int64).tolist(),
+        "noise_type": args.noise_type,
         "noise_rate": float(args.noise_rate),
         "actual_noise_rate": float(actual_rate),
         "seed": int(args.seed),
     }, label_path)
     print(f"Официальные разбиения: train={len(splits['train'])}, val={len(splits['val'])}, test={len(splits['test'])}")
-    print(f"Симметричный шум: задано {args.noise_rate:.2%}, фактически {actual_rate:.2%}")
+    noise_name = "IDN" if args.noise_type == "instance" else "симметричный шум"
+    print(f"{noise_name}: задано {args.noise_rate:.2%}, фактически {actual_rate:.2%}")
     print(f"Метки сохранены в {label_path}")
 
 

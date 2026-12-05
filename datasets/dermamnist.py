@@ -77,8 +77,8 @@ class dermamnist_dataset_noisy(bloodmnist_dataset_noisy):
         print(f"[DermaMNIST] mode={self.run_mode} | num_data={self.num_data} | classes=7")
 
     def noisy_process(self):
-        if self.noise_type != "sym":
-            raise ValueError("Для искусственного шума DermaMNIST укажите --noise_type sym")
+        if self.noise_type not in ("sym", "instance"):
+            raise ValueError("DermaMNIST supports --noise_type sym or instance")
         labels = torch.load(self.noise_file, map_location="cpu", weights_only=True)
         clean = np.asarray(labels["clean_label"], dtype=np.int64)
         if not np.array_equal(clean, np.asarray(self.train_label, dtype=np.int64)):
@@ -87,10 +87,18 @@ class dermamnist_dataset_noisy(bloodmnist_dataset_noisy):
             raise ValueError("noise_rate в файле меток отличается от параметров запуска")
         if int(labels["seed"]) != int(self.random_state):
             raise ValueError("seed меток отличается от параметров запуска")
-        self.train_noisy_label_arr = np.asarray(labels["sym_label"], dtype=np.int64)
+        prepared_type = labels.get("noise_type", "sym")
+        if prepared_type != self.noise_type:
+            raise ValueError(
+                f"В файле подготовлен noise_type={prepared_type}, а запрошен {self.noise_type}. "
+                "Повторно запустите prepare_dermamnist.py с нужным --noise-type."
+            )
+        self.train_noisy_label_arr = np.asarray(
+            labels[f"{self.noise_type}_label"], dtype=np.int64
+        )
         if len(self.train_noisy_label_arr) != self.num_data:
             raise ValueError("Число меток не совпадает с DermaMNIST train")
         self.train_noisy_label = self.train_noisy_label_arr.tolist()
         self.noise_or_not = self.train_noisy_label_arr != clean
         self.noise_rate = float(self.noise_or_not.mean())
-        print(f"noise_type: sym, actual noise_ratio: {self.noise_rate:.2%}")
+        print(f"noise_type: {self.noise_type}, actual noise_ratio: {self.noise_rate:.2%}")

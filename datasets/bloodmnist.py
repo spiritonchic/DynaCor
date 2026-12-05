@@ -123,11 +123,9 @@ class bloodmnist_dataset_noisy(cifar_dataset_noisy):
         print(f"[BloodMNIST] mode={self.run_mode:5s} | num_data={self.num_data} | classes={self.CLASSES}")
 
     def noisy_process(self):
-        # BloodMNIST's synthetic noise is generated during preparation and stored
-        # under an explicit `sym_label` key; it is not a human annotation source.
-        if self.noise_type != "sym":
-            return super().noisy_process()
-
+        # Synthetic labels are prepared once and stored separately from clean labels.
+        if self.noise_type not in ("sym", "instance"):
+            raise ValueError("BloodMNIST supports --noise_type sym or instance")
         label_data = torch.load(self.noise_file, map_location="cpu")
         clean_labels = np.asarray(label_data["clean_label"], dtype=np.int64)
         if not np.array_equal(clean_labels, np.asarray(self.train_label, dtype=np.int64)):
@@ -141,13 +139,20 @@ class bloodmnist_dataset_noisy(cifar_dataset_noisy):
         if int(label_data["seed"]) != int(self.random_state):
             raise ValueError("Seed шума не совпадает. Запустите run_bloodmnist.py с тем же --seed.")
 
-        self.train_noisy_label_arr = np.asarray(label_data["sym_label"], dtype=np.int64)
+        prepared_type = label_data.get("noise_type", "sym")
+        if prepared_type != self.noise_type:
+            raise ValueError(
+                f"В файле подготовлен noise_type={prepared_type}, а запрошен {self.noise_type}. "
+                "Повторно запустите prepare_bloodmnist.py с нужным --noise-type."
+            )
+        label_key = f"{self.noise_type}_label"
+        self.train_noisy_label_arr = np.asarray(label_data[label_key], dtype=np.int64)
         if len(self.train_noisy_label_arr) != self.num_data:
             raise ValueError("Размер sym_label не совпадает с размером BloodMNIST train.")
         self.train_noisy_label = self.train_noisy_label_arr.tolist()
         self.noise_or_not = self.train_noisy_label_arr != clean_labels
         actual_rate = float(self.noise_or_not.mean())
-        print(f"noise_type: sym, noise_ratio(setting):{self.noise_rate:.2%}, actual noise_ratio: {actual_rate:.2%}")
+        print(f"noise_type: {self.noise_type}, noise_ratio(setting):{self.noise_rate:.2%}, actual noise_ratio: {actual_rate:.2%}")
         self.noise_rate = actual_rate
 
     def corrupting_process(self):
