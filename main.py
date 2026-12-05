@@ -580,7 +580,6 @@ def run_clustering(args, recorder):
     # BASELINES: SimiFeat-V и Avg.Encoder (только для CLIP-фич)
     # ═══════════════════════════════════════════════════════════
     if args.clip_rep_path is not None and os.path.exists(args.clip_rep_path):
-        from sklearn.metrics import f1_score
         from sklearn.metrics.pairwise import euclidean_distances
         from sklearn.neighbors import NearestNeighbors
         import pickle
