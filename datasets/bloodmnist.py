@@ -82,7 +82,7 @@ class bloodmnist_dataset_noisy(cifar_dataset_noisy):
         if 'clean' not in self.noise_type:
             self.noisy_process()
 
-        if (self.run_mode != "test") and (self.cor_rate > 0):
+        if self.run_mode == "train" and (self.cor_rate > 0):
             self.is_cor = True
             self.corrupting_process()
 
@@ -97,6 +97,7 @@ class bloodmnist_dataset_noisy(cifar_dataset_noisy):
         # Проверяем наличие папок train и test
         required = [
             os.path.join(self.data_root, "train"),
+            os.path.join(self.data_root, "val"),
             os.path.join(self.data_root, "test"),
             # Файл меток тоже лежит внутри папки bloodmnist
             os.path.join(self.root_dir, "bloodmnist", "bloodmnist_noisy.pt"),
@@ -110,8 +111,8 @@ class bloodmnist_dataset_noisy(cifar_dataset_noisy):
 
     def basic_process(self):
         # ЛЕНИВАЯ ЗАГРУЗКА
-        if self.run_mode == "test":
-            self.test_folder = ImageFolder(root=os.path.join(self.data_root, "test"))
+        if self.run_mode in ("val", "test"):
+            self.test_folder = ImageFolder(root=os.path.join(self.data_root, self.run_mode))
             self.num_data = len(self.test_folder)
             self.test_label = self.test_folder.targets
         else:
@@ -184,7 +185,7 @@ class bloodmnist_dataset_noisy(cifar_dataset_noisy):
             return img, target
 
     def __len__(self):
-        if self.run_mode != "test":
+        if self.run_mode == "train":
             return len(self.train_label)
         else:
             return len(self.test_label)

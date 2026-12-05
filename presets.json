@@ -128,6 +128,50 @@
         }
       }
     },
+    "dermamnist": {
+      "num_classes": 7,
+      "num_org_samples": 7007,
+      "batch_size": 16,
+      "num_workers": 4,
+      "label_file_path": "./data/dermamnist/dermamnist_noisy.pt",
+      "add_eps_n": 0.001,
+      "eps": 1e-06,
+      "configs": {
+        "resnet": {
+          "transforms": {
+            "train": "transform_derma_weak",
+            "cor": "transform_derma_weak",
+            "test": "transform_derma_none"
+          },
+          "num_epochs": 100,
+          "lr": 0.01,
+          "lr_scheduler": "multi",
+          "resent_crop_size": 4
+        }
+      }
+    },
+    "drtid": {
+      "num_classes": 5,
+      "num_org_samples": 1600,
+      "batch_size": 16,
+      "num_workers": 4,
+      "label_file_path": "./data/drtid/drtid_labels.pt",
+      "add_eps_n": 0.001,
+      "eps": 1e-06,
+      "configs": {
+        "resnet": {
+          "transforms": {
+            "train": "transform_drtid_weak",
+            "cor": "transform_drtid_weak",
+            "test": "transform_drtid_none"
+          },
+          "num_epochs": 100,
+          "lr": 0.01,
+          "lr_scheduler": "multi",
+          "resent_crop_size": 4
+        }
+      }
+    },
     "pathmnist": {
       "num_classes": 9,
       "num_org_samples": 89996,

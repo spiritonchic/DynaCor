@@ -34,7 +34,7 @@ def load_args():
     
     parser.add_argument('--dataset', type=str, default='cifar10', help='cifar10, cifar100')
     parser.add_argument('--net', type=str, default='clip', help='resnet34, clip')
-    parser.add_argument('--noise_type', type=str, default='sym', choices=['clean', 'sym', 'asym', 'instance', 'human_aggre', 'human_worst','human_one', 'human_two', 'human_three', 'human_noisy100']) #
+    parser.add_argument('--noise_type', type=str, default='sym', choices=['clean', 'sym', 'asym', 'instance', 'real', 'human_aggre', 'human_worst','human_one', 'human_two', 'human_three', 'human_noisy100']) #
 
 
     parser.add_argument('--noise_rate', type=float, default=0.6)
@@ -145,6 +145,44 @@ def generate_resnet_rep_for_cor(args,  file_name, crop_size=4):
 
 def _build_datasets(args):
     """Выбор train/test датасета по args.dataset и args.net."""
+    if args.dataset == 'drtid':
+        if args.net == 'clip':
+            raise ValueError('Для DRTiD в этом pipeline используется ResNet50, не CLIP.')
+        from datasets.drtid import drtid_dataset_noisy
+        train_dataset = drtid_dataset_noisy(
+            dataset='drtid', root_dir=args.root_dir, mode='train',
+            transform=args.transforms, noise_type=args.noise_type,
+            noise_rate=args.noise_rate, noise_file=args.label_file_path,
+            cor_rate=args.cor_rate, random_state=args.random_state,
+        )
+        # During dynamics, select/check against validation; the held-out test is
+        # evaluated only by the post-filter retraining script.
+        test_dataset = drtid_dataset_noisy(
+            dataset='drtid', root_dir=args.root_dir, mode='val',
+            transform=args.transforms,
+        )
+        args.num_org_samples = train_dataset.num_data
+        args.num_samples = len(train_dataset)
+        return train_dataset, test_dataset
+    if args.dataset == 'dermamnist':
+        if args.net == 'clip':
+            raise ValueError('Для DermaMNIST в этом pipeline используется ResNet50.')
+        from datasets.dermamnist import dermamnist_dataset_noisy
+        train_dataset = dermamnist_dataset_noisy(
+            dataset='dermamnist', root_dir=args.root_dir, mode='train',
+            transform=args.transforms, noise_type=args.noise_type,
+            noise_rate=args.noise_rate, noise_file=args.label_file_path,
+            cor_rate=args.cor_rate, random_state=args.random_state,
+        )
+        # Validation drives dynamics diagnostics; held-out test is reserved for
+        # the final post-filter classifier evaluation.
+        val_dataset = dermamnist_dataset_noisy(
+            dataset='dermamnist', root_dir=args.root_dir, mode='val',
+            transform=args.transforms, cor_rate=0,
+        )
+        args.num_org_samples = train_dataset.num_data
+        args.num_samples = len(train_dataset)
+        return train_dataset, val_dataset
     if args.dataset == 'breast_us':
         if args.net == 'clip':
             from datasets.breast_us import breast_us_dataset_noisy_clip
@@ -203,7 +241,7 @@ def _build_datasets(args):
                 cor_rate=args.cor_rate, random_state=args.random_state,
             )
             test_dataset = bloodmnist_dataset_noisy(
-                dataset='bloodmnist', root_dir=args.root_dir, mode='test',
+                dataset='bloodmnist', root_dir=args.root_dir, mode='val',
                 transform=args.transforms,
             )
 
@@ -668,7 +706,7 @@ def main(args):
 
     
     ######## Generation of input representations for classifier      
-    if args.dataset in ('breast_us', 'bloodmnist', 'pathmnist'):
+    if args.dataset in ('breast_us', 'bloodmnist', 'pathmnist', 'drtid', 'dermamnist'):
         args.modified_traindata_path = None
         if args.net == 'clip':
             if args.clip_rep_path is None or not os.path.exists(args.clip_rep_path):

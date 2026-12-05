@@ -21,8 +21,12 @@ DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 # Словарь для правильных путей к папкам (с учетом регистра)
 DATASET_DIRS = {
     "pathmnist": "PathMNIST_clean",
-    "bloodmnist": "BloodMNIST_clean"
+    "bloodmnist": "BloodMNIST_clean",
+    "dermamnist": "DermaMNIST_clean",
+    "drtid": "DRTiD_clean",
 }
+DATASET_CLASSES = {"bloodmnist": 8, "dermamnist": 7, "pathmnist": 9, "drtid": 5}
+DATASET_IMAGE_SIZE = {"bloodmnist": 224, "dermamnist": 224, "pathmnist": 224, "drtid": 512}
 
 
 # Класс-обертка для CLIP-фич
@@ -39,6 +43,7 @@ class FeatureDataset(Dataset):
 
 
 def main(args):
+    num_classes = DATASET_CLASSES.get(args.dataset, NUM_CLASSES)
     print(f"1. Загрузка маски шума из {args.mask_path}...")
     if not os.path.exists(args.mask_path):
         raise FileNotFoundError(f"Маска не найдена: {args.mask_path}. Сначала запустите DynaCor!")
@@ -70,10 +75,12 @@ def main(args):
         data_root = f"./data/{args.dataset}/{clean_dir_name}"
 
         # ВАЖНО: Теперь картинки 224x224, меняем Resize!
+        mean = (0.372487, 0.217266, 0.119367) if args.dataset == 'drtid' else (0.485, 0.456, 0.406)
+        std = (0.281526, 0.179457, 0.109162) if args.dataset == 'drtid' else (0.229, 0.224, 0.225)
         transform = transforms.Compose([
-            transforms.Resize((224, 224)),
+            transforms.Resize((DATASET_IMAGE_SIZE.get(args.dataset, 224),) * 2),
             transforms.ToTensor(),
-            transforms.Normalize((0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
+            transforms.Normalize(mean, std),
         ])
         train_ds_full = ImageFolder(os.path.join(data_root, "train"), transform=transform)
         val_ds = ImageFolder(os.path.join(data_root, "val"), transform=transform)
@@ -81,9 +88,9 @@ def main(args):
 
         train_ds = Subset(train_ds_full, clean_indices)
         if args.net == 'resnet50':
-            model = torchvision_resnet50(weights=None, num_classes=NUM_CLASSES).to(DEVICE)
+            model = torchvision_resnet50(weights=None, num_classes=num_classes).to(DEVICE)
         else:
-            model = ResNet34(NUM_CLASSES).to(DEVICE)
+            model = ResNet34(num_classes).to(DEVICE)
 
     elif args.net == 'clip':
         print("\n2. Подготовка CLIP-фич...")
@@ -100,7 +107,7 @@ def main(args):
         test_ds = FeatureDataset(test_feats, test_labels)
 
         train_ds = Subset(train_ds_full, clean_indices)
-        model = MLP([512, 512], NUM_CLASSES).to(DEVICE)
+        model = MLP([512, 512], num_classes).to(DEVICE)
     else:
         raise ValueError("Неизвестная сеть. Выберите 'resnet' или 'clip'.")
 
@@ -113,10 +120,10 @@ def main(args):
     else:
         safe_batch_size = args.batch_size
 
-    train_loader = DataLoader(train_ds, batch_size=safe_batch_size, shuffle=True, num_workers=4)
+    train_loader = DataLoader(train_ds, batch_size=safe_batch_size, shuffle=True, num_workers=args.num_workers)
     if is_resnet:
-        val_loader = DataLoader(val_ds, batch_size=safe_batch_size, shuffle=False, num_workers=4)
-    test_loader = DataLoader(test_ds, batch_size=safe_batch_size, shuffle=False, num_workers=4)
+        val_loader = DataLoader(val_ds, batch_size=safe_batch_size, shuffle=False, num_workers=args.num_workers)
+    test_loader = DataLoader(test_ds, batch_size=safe_batch_size, shuffle=False, num_workers=args.num_workers)
 
     print(f"\n3. Обучение {args.net.upper()} на {len(train_ds)} отфильтрованных примерах (Batch Size: {safe_batch_size})...")
     print(f"{'=' * 60}")
@@ -171,18 +178,22 @@ def main(args):
         model.load_state_dict(best_state)
 
     model.eval()
-    correct, total = 0, 0
+    test_targets, test_predictions = [], []
     with torch.no_grad():
         for imgs, labels in test_loader:
-            imgs, labels = imgs.to(DEVICE), labels.to(DEVICE)
-            pred = model(imgs).argmax(dim=1)
-            total += labels.size(0)
-            correct += (pred == labels).sum().item()
-    test_acc = 100 * correct / total
+            pred = model(imgs.to(DEVICE)).argmax(dim=1).cpu()
+            test_targets.extend(labels.numpy().tolist())
+            test_predictions.extend(pred.numpy().tolist())
+    test_acc = 100 * np.mean(np.asarray(test_targets) == np.asarray(test_predictions))
+    from sklearn.metrics import balanced_accuracy_score, f1_score
+    test_balanced_acc = 100 * balanced_accuracy_score(test_targets, test_predictions)
+    test_macro_f1 = 100 * f1_score(test_targets, test_predictions, average="macro", zero_division=0)
 
     print(f"{'=' * 60}")
     print(f"Лучшая точность на validation: {best_val_acc:.2f}%")
     print(f"ИТОГ: Test accuracy ({args.net.upper()}) на отфильтрованном train: {test_acc:.2f}%")
+    print(f"Test balanced accuracy: {test_balanced_acc:.2f}%")
+    print(f"Test macro-F1: {test_macro_f1:.2f}%")
     print(f"{'=' * 60}")
 
 
@@ -193,6 +204,7 @@ if __name__ == "__main__":
     parser.add_argument('--mask_path', type=str, default=None, help='Путь к маске шума')
     parser.add_argument('--batch_size', type=int, default=16, help='Batch size')
     parser.add_argument('--epochs', type=int, default=30, help='Количество эпох')
+    parser.add_argument('--num_workers', type=int, default=4)
     args = parser.parse_args()
 
     if args.mask_path is None:

@@ -116,7 +116,7 @@ def update_dynamics_path(args, prefix=''):
     # by the previous project-specific ResNet50 implementation.
     if args.net == 'resnet50':
         file_name = f'torchvision_{file_name}'
-    if args.dataset == 'bloodmnist':
+    if args.dataset in ('bloodmnist', 'dermamnist'):
         file_name = file_name.replace('.p', f'_bs{args.batch_size}_seed{args.seed}.p')
 
     args.dynamics_path = os.path.join(dynamics_dir, file_name)
@@ -132,7 +132,7 @@ def _set_noise_str(noise_type, noise_rate):
         noise_type_ = noise_type
 
 
-    if noise_type_ in ['clean', 'human_aggre', 'human_worst', 'human_one', 'human_two', 'human_three','human_noisy100']:
+    if noise_type_ in ['clean', 'real', 'human_aggre', 'human_worst', 'human_one', 'human_two', 'human_three','human_noisy100']:
             
         noise_str = noise_type
     
