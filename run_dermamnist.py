@@ -85,6 +85,7 @@ def main():
     run_step(step_title, [
         py, "-u", "retrain_clean_bloodmnist.py", "--dataset", "dermamnist",
         "--net", "resnet50", "--mask_path", str(MASK_PATH),
+        "--noise-type", args.noise_type,
         "--batch_size", str(args.batch_size), "--epochs", str(args.eval_epochs),
         "--num_workers", str(args.num_workers),
     ] + (["--no-filter"] if args.no_filter else []))

@@ -27,6 +27,58 @@ DATASET_DIRS = {
 }
 DATASET_CLASSES = {"bloodmnist": 8, "dermamnist": 7, "pathmnist": 9, "drtid": 5}
 DATASET_IMAGE_SIZE = {"bloodmnist": 224, "dermamnist": 224, "pathmnist": 224, "drtid": 512}
+MEDMNIST_NOISE_FILES = {
+    "bloodmnist": "bloodmnist_noisy.pt",
+    "dermamnist": "dermamnist_noisy.pt",
+}
+
+
+def load_medmnist_noisy_targets(dataset, clean_targets, expected_noise_type=None):
+    """Load synthetic noisy train targets and verify ImageFolder ordering."""
+    label_path = os.path.join("./data", dataset, MEDMNIST_NOISE_FILES[dataset])
+    if not os.path.isfile(label_path):
+        raise FileNotFoundError(
+            f"Не найден файл шумных меток {label_path}. Сначала запусти prepare_{dataset}.py."
+        )
+    labels = torch.load(label_path, map_location="cpu", weights_only=True)
+    clean = np.asarray(labels["clean_label"], dtype=np.int64)
+    actual_clean = np.asarray(clean_targets, dtype=np.int64)
+    if not np.array_equal(clean, actual_clean):
+        raise ValueError(
+            f"Чистые метки из {label_path} не совпадают с порядком train ImageFolder. "
+            "Повторно подготовь датасет."
+        )
+
+    noise_type = labels.get("noise_type", "sym")
+    if expected_noise_type is not None and noise_type != expected_noise_type:
+        raise ValueError(
+            f"В файле подготовлен noise_type={noise_type}, а запрошен "
+            f"{expected_noise_type}. Повторно запусти подготовку с нужным --noise-type."
+        )
+    key = f"{noise_type}_label"
+    if key not in labels:
+        raise KeyError(f"В {label_path} отсутствует ключ {key!r}")
+    noisy = np.asarray(labels[key], dtype=np.int64)
+    if noisy.shape != clean.shape:
+        raise ValueError(f"Размер {key} не совпадает с clean_label в {label_path}")
+    if np.any((noisy < 0) | (noisy >= len(np.unique(clean)))):
+        raise ValueError(f"В {key} есть метки вне диапазона классов")
+
+    actual_rate = float(np.mean(noisy != clean))
+    print(
+        f"   Train targets: {noise_type} labels из {label_path}; "
+        f"фактическая доля шума {actual_rate:.2%}"
+    )
+    return noisy
+
+
+def replace_imagefolder_targets(dataset, targets):
+    """Keep file order fixed and replace only training targets with noisy labels."""
+    if len(dataset.samples) != len(targets):
+        raise ValueError("Число noisy targets не совпадает с числом train изображений")
+    dataset.samples = [(path, int(targets[i])) for i, (path, _) in enumerate(dataset.samples)]
+    dataset.imgs = dataset.samples
+    dataset.targets = [int(target) for target in targets]
 
 
 # Класс-обертка для CLIP-фич
@@ -93,6 +145,12 @@ def main(args):
         val_ds = ImageFolder(os.path.join(data_root, "val"), transform=transform)
         test_ds = ImageFolder(os.path.join(data_root, "test"), transform=transform)
 
+        if args.dataset in MEDMNIST_NOISE_FILES:
+            noisy_targets = load_medmnist_noisy_targets(
+                args.dataset, train_ds_full.targets, args.noise_type
+            )
+            replace_imagefolder_targets(train_ds_full, noisy_targets)
+
         train_ds = Subset(train_ds_full, clean_indices)
         if args.net == 'resnet50':
             model = torchvision_resnet50(weights=None, num_classes=num_classes).to(DEVICE)
@@ -107,6 +165,10 @@ def main(args):
 
         train_feats = reps['train'][0]
         train_labels = np.array(reps['train'][1])
+        if args.dataset in MEDMNIST_NOISE_FILES:
+            train_labels = load_medmnist_noisy_targets(
+                args.dataset, train_labels, args.noise_type
+            )
         test_feats = reps['test'][0]
         test_labels = np.array(reps['test'][1])
 
@@ -215,6 +277,8 @@ if __name__ == "__main__":
     parser.add_argument('--num_workers', type=int, default=4)
     parser.add_argument('--no-filter', action='store_true',
                         help='Обучать итоговую модель на всех train-примерах, не загружая маску')
+    parser.add_argument('--noise-type', choices=['sym', 'instance'], default=None,
+                        help='Проверить ожидаемый тип шумных train-меток для BloodMNIST/DermaMNIST')
     args = parser.parse_args()
 
     if args.mask_path is None:

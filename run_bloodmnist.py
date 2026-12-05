@@ -97,6 +97,7 @@ def main():
         "--dataset", "bloodmnist",
         "--net", "resnet50",
         "--mask_path", str(MASK_PATH),
+        "--noise-type", args.noise_type,
         "--batch_size", str(args.batch_size),
         "--epochs", str(args.eval_epochs),
     ] + (["--no-filter"] if args.no_filter else []))
