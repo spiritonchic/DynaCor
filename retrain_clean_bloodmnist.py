@@ -180,21 +180,16 @@ def main(args):
     else:
         raise ValueError("Неизвестная сеть. Выберите 'resnet' или 'clip'.")
 
-    # Keep the older high-resolution CIFAR-style ResNet34 conservative;
-    # the standard ResNet50 fits a larger batch on a 6 GiB GPU.
-    if args.net == 'resnet34':
-        safe_batch_size = min(args.batch_size, 4)
-    elif args.net == 'resnet50':
-        safe_batch_size = min(args.batch_size, 32)
-    else:
-        safe_batch_size = args.batch_size
+    eval_batch_size = (
+        args.eval_batch_size if args.eval_batch_size is not None else args.batch_size
+    )
 
-    train_loader = DataLoader(train_ds, batch_size=safe_batch_size, shuffle=True, num_workers=args.num_workers)
+    train_loader = DataLoader(train_ds, batch_size=eval_batch_size, shuffle=True, num_workers=args.num_workers)
     if is_resnet:
-        val_loader = DataLoader(val_ds, batch_size=safe_batch_size, shuffle=False, num_workers=args.num_workers)
-    test_loader = DataLoader(test_ds, batch_size=safe_batch_size, shuffle=False, num_workers=args.num_workers)
+        val_loader = DataLoader(val_ds, batch_size=eval_batch_size, shuffle=False, num_workers=args.num_workers)
+    test_loader = DataLoader(test_ds, batch_size=eval_batch_size, shuffle=False, num_workers=args.num_workers)
 
-    print(f"\n3. Обучение {args.net.upper()} на {len(train_ds)} отфильтрованных примерах (Batch Size: {safe_batch_size})...")
+    print(f"\n3. Обучение {args.net.upper()} на {len(train_ds)} отфильтрованных примерах (Eval batch size: {eval_batch_size})...")
     print(f"{'=' * 60}")
 
     optimizer = optim.SGD(model.parameters(), lr=0.01, momentum=0.9, weight_decay=5e-4)
@@ -273,6 +268,8 @@ if __name__ == "__main__":
     parser.add_argument('--dataset', type=str, default='bloodmnist', help='Название датасета')
     parser.add_argument('--mask_path', type=str, default=None, help='Путь к маске шума')
     parser.add_argument('--batch_size', type=int, default=16, help='Batch size')
+    parser.add_argument('--eval-batch-size', type=int, default=None,
+                        help='Batch size for final train/validation/test; defaults to --batch_size')
     parser.add_argument('--epochs', type=int, default=30, help='Количество эпох')
     parser.add_argument('--num_workers', type=int, default=4)
     parser.add_argument('--no-filter', action='store_true',
@@ -280,6 +277,9 @@ if __name__ == "__main__":
     parser.add_argument('--noise-type', choices=['sym', 'instance'], default=None,
                         help='Проверить ожидаемый тип шумных train-меток для BloodMNIST/DermaMNIST')
     args = parser.parse_args()
+
+    if args.batch_size < 1 or (args.eval_batch_size is not None and args.eval_batch_size < 1):
+        parser.error('batch sizes must be positive')
 
     if args.mask_path is None:
         args.mask_path = f"./results/dynacor_mask_{args.dataset}_{args.net}.npy"

@@ -25,6 +25,8 @@ def main():
                         help="Тип шума для обучения DynaCor (instance = IDN)")
     parser.add_argument("--cor-rate", type=float, default=0.1)
     parser.add_argument("--batch-size", type=int, default=24)
+    parser.add_argument("--eval-batch-size", type=int, default=None,
+                        help="Batch size for final train/validation/test; defaults to --batch-size")
     parser.add_argument("--epochs", type=int, default=100, help="Эпохи генерации dynamics")
     parser.add_argument("--eval-epochs", type=int, default=30, help="Эпохи обучения на отфильтрованных данных")
     parser.add_argument("--seed", type=int, default=0)
@@ -43,7 +45,8 @@ def main():
         parser.error("--noise-rate должен быть в диапазоне [0, 1)")
     if not 0 <= args.cor_rate < 1:
         parser.error("--cor-rate должен быть в диапазоне [0, 1)")
-    if min(args.batch_size, args.epochs, args.eval_epochs) < 1:
+    if min(args.batch_size, args.epochs, args.eval_epochs) < 1 or \
+            (args.eval_batch_size is not None and args.eval_batch_size < 1):
         parser.error("batch size и количество эпох должны быть положительными")
 
     py = sys.executable
@@ -99,6 +102,7 @@ def main():
         "--mask_path", str(MASK_PATH),
         "--noise-type", args.noise_type,
         "--batch_size", str(args.batch_size),
+        "--eval-batch-size", str(args.eval_batch_size or args.batch_size),
         "--epochs", str(args.eval_epochs),
     ] + (["--no-filter"] if args.no_filter else []))
 

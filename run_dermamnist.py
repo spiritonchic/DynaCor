@@ -26,6 +26,8 @@ def main():
     parser.add_argument("--cor-rate", type=float, default=0.1)
     parser.add_argument("--batch-size", type=int, default=8,
                         help="Batch size; 8 is a conservative starting point for a 6 GiB GPU")
+    parser.add_argument("--eval-batch-size", type=int, default=None,
+                        help="Batch size for final train/validation/test; defaults to --batch-size")
     parser.add_argument("--epochs", type=int, default=100, help="Эпохи DynaCor")
     parser.add_argument("--eval-epochs", type=int, default=100,
                         help="Эпохи финального ResNet50 на отфильтрованных данных")
@@ -42,7 +44,8 @@ def main():
     args = parser.parse_args()
     if not 0 <= args.noise_rate < 1 or not 0 <= args.cor_rate < 1:
         parser.error("noise-rate и cor-rate должны быть в [0, 1)")
-    if min(args.batch_size, args.epochs, args.eval_epochs) < 1:
+    if min(args.batch_size, args.epochs, args.eval_epochs) < 1 or \
+            (args.eval_batch_size is not None and args.eval_batch_size < 1):
         parser.error("batch size и количество эпох должны быть положительными")
 
     py = sys.executable
@@ -87,6 +90,7 @@ def main():
         "--net", "resnet50", "--mask_path", str(MASK_PATH),
         "--noise-type", args.noise_type,
         "--batch_size", str(args.batch_size), "--epochs", str(args.eval_epochs),
+        "--eval-batch-size", str(args.eval_batch_size or args.batch_size),
         "--num_workers", str(args.num_workers),
     ] + (["--no-filter"] if args.no_filter else []))
 
