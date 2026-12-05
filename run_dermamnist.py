@@ -25,9 +25,14 @@ def main():
     parser.add_argument("--batch-size", type=int, default=8,
                         help="Batch size; 8 is a conservative starting point for a 6 GiB GPU")
     parser.add_argument("--epochs", type=int, default=100, help="Эпохи DynaCor")
-    parser.add_argument("--eval-epochs", type=int, default=30, help="Эпохи финального ResNet50")
+    parser.add_argument("--eval-epochs", type=int, default=100,
+                        help="Эпохи финального ResNet50 на отфильтрованных данных")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--num-workers", type=int, default=4)
+    parser.add_argument(
+        "--eval-only", action="store_true",
+        help="Пропустить скачивание и DynaCor; использовать существующие данные и маску",
+    )
     args = parser.parse_args()
     if not 0 <= args.noise_rate < 1 or not 0 <= args.cor_rate < 1:
         parser.error("noise-rate и cor-rate должны быть в [0, 1)")
@@ -35,18 +40,37 @@ def main():
         parser.error("batch size и количество эпох должны быть положительными")
 
     py = sys.executable
-    run_step("1/3 · Скачивание и подготовка DermaMNIST", [
-        py, "-u", "prepare_dermamnist.py",
-        "--noise-rate", str(args.noise_rate), "--seed", str(args.seed),
-    ])
-    run_step("2/3 · DynaCor с симметричным шумом", [
-        py, "-u", "main.py", "--dataset", "dermamnist", "--net", "resnet50",
-        "--noise_type", "sym", "--noise_rate", str(args.noise_rate),
-        "--cor_rate", str(args.cor_rate), "--batch_size", str(args.batch_size),
-        "--num_epochs", str(args.epochs), "--num_workers", str(args.num_workers),
-        "--seed", str(args.seed), "--random_state", str(args.seed),
-    ])
-    run_step("3/3 · Обучение после фильтрации и held-out test", [
+    if args.eval_only:
+        data_root = PROJECT_DIR / "data" / "dermamnist" / "DermaMNIST_clean"
+        required_splits = [data_root / split for split in ("train", "val", "test")]
+        missing_splits = [str(path) for path in required_splits if not path.is_dir()]
+        if missing_splits:
+            parser.error(
+                "--eval-only требует уже подготовленные train/val/test папки; не найдены: "
+                + ", ".join(missing_splits)
+            )
+        if not MASK_PATH.is_file():
+            parser.error(
+                f"--eval-only требует маску {MASK_PATH}. Сначала запусти полный pipeline без --eval-only."
+            )
+        print("--eval-only: скачивание и DynaCor пропущены; используется существующая маска.", flush=True)
+    else:
+        run_step("1/3 · Скачивание и подготовка DermaMNIST", [
+            py, "-u", "prepare_dermamnist.py",
+            "--noise-rate", str(args.noise_rate), "--seed", str(args.seed),
+        ])
+        run_step("2/3 · DynaCor с симметричным шумом", [
+            py, "-u", "main.py", "--dataset", "dermamnist", "--net", "resnet50",
+            "--noise_type", "sym", "--noise_rate", str(args.noise_rate),
+            "--cor_rate", str(args.cor_rate), "--batch_size", str(args.batch_size),
+            "--num_epochs", str(args.epochs), "--num_workers", str(args.num_workers),
+            "--seed", str(args.seed), "--random_state", str(args.seed),
+        ])
+
+    step_title = "Обучение на отфильтрованных данных и held-out test"
+    if not args.eval_only:
+        step_title = "3/3 · " + step_title
+    run_step(step_title, [
         py, "-u", "retrain_clean_bloodmnist.py", "--dataset", "dermamnist",
         "--net", "resnet50", "--mask_path", str(MASK_PATH),
         "--batch_size", str(args.batch_size), "--epochs", str(args.eval_epochs),
