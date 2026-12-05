@@ -21,6 +21,8 @@ def main():
         description="Подготовить DermaMNIST, запустить DynaCor и оценить отфильтрованный train"
     )
     parser.add_argument("--noise-rate", type=float, default=0.2)
+    parser.add_argument("--noise-type", choices=("sym", "instance"), default="sym",
+                        help="Тип шума для обучения DynaCor (instance = IDN)")
     parser.add_argument("--cor-rate", type=float, default=0.1)
     parser.add_argument("--batch-size", type=int, default=8,
                         help="Batch size; 8 is a conservative starting point for a 6 GiB GPU")
@@ -62,12 +64,13 @@ def main():
     else:
         run_step("1/3 · Скачивание и подготовка DermaMNIST", [
             py, "-u", "prepare_dermamnist.py",
-            "--noise-rate", str(args.noise_rate), "--seed", str(args.seed),
+            "--noise-rate", str(args.noise_rate), "--noise-type", args.noise_type,
+            "--seed", str(args.seed),
         ])
         if not args.no_filter:
-            run_step("2/3 · DynaCor с симметричным шумом", [
+            run_step(f"2/3 · DynaCor с шумом {args.noise_type}", [
                 py, "-u", "main.py", "--dataset", "dermamnist", "--net", "resnet50",
-                "--noise_type", "sym", "--noise_rate", str(args.noise_rate),
+                "--noise_type", args.noise_type, "--noise_rate", str(args.noise_rate),
                 "--cor_rate", str(args.cor_rate), "--batch_size", str(args.batch_size),
                 "--num_epochs", str(args.epochs), "--num_workers", str(args.num_workers),
                 "--seed", str(args.seed), "--random_state", str(args.seed),

@@ -195,6 +195,71 @@ def noisify_instance(train_data, train_labels, noise_rate): ## 50000 x 512
     return noisy_labels, over_all_noise_rate
 
 
+def noisify_instance_images(image_paths, train_labels, noise_rate, nb_classes, random_state=0):
+    """Generate instance-dependent labels from RGB images using the LNMBench/CIFAR IDN rule.
+
+    For each sample, the probability of retaining its label is 1-q_i. The remaining
+    probability is distributed over the other classes according to a sample-specific
+    softmax of random class-conditional image projections.
+    """
+    labels = np.asarray(train_labels, dtype=np.int64)
+    if len(image_paths) != len(labels):
+        raise ValueError("image_paths and train_labels must have the same length")
+    if len(labels) == 0:
+        raise ValueError("Cannot generate IDN labels for an empty dataset")
+    if labels.min() < 0 or labels.max() >= nb_classes:
+        raise ValueError(f"Labels must be in [0, {nb_classes - 1}]")
+    if not 0 <= noise_rate < 1:
+        raise ValueError("noise_rate must be in [0, 1)")
+    if noise_rate == 0:
+        return labels.copy(), 0.0
+
+    from PIL import Image
+
+    rng = np.random.RandomState(random_state)
+    q_candidates = rng.normal(loc=noise_rate, scale=0.1, size=max(1_000_000, len(labels) * 4))
+    q = q_candidates[(q_candidates > 0) & (q_candidates < 1)][:len(labels)]
+    if len(q) < len(labels):
+        raise RuntimeError("Could not sample enough valid per-example IDN probabilities")
+
+    with Image.open(image_paths[0]) as first_image:
+        feature_dim = int(np.prod(first_image.convert("RGB").size)) * 3
+    weights = rng.normal(0, 1, size=(nb_classes, feature_dim, nb_classes)).astype(np.float32)
+    logits = np.empty((len(labels), nb_classes), dtype=np.float32)
+
+    # Read images in small batches to keep memory bounded even at 224x224.
+    batch_size = 64
+    for start in range(0, len(labels), batch_size):
+        stop = min(start + batch_size, len(labels))
+        features = np.empty((stop - start, feature_dim), dtype=np.float32)
+        for offset, path in enumerate(image_paths[start:stop]):
+            with Image.open(path) as image:
+                array = np.asarray(image.convert("RGB"), dtype=np.uint8)
+            if array.size != feature_dim:
+                raise ValueError(f"Image size differs from the first image: {path}")
+            features[offset] = array.reshape(-1)
+
+        batch_labels = labels[start:stop]
+        for class_id in np.unique(batch_labels):
+            mask = batch_labels == class_id
+            logits[start:stop][mask] = features[mask] @ weights[class_id]
+
+    # Numerically stable softmax, excluding the observed class from alternatives.
+    logits[np.arange(len(labels)), labels] = -np.inf
+    logits -= np.max(logits, axis=1, keepdims=True)
+    alternatives = np.exp(logits)
+    alternatives /= alternatives.sum(axis=1, keepdims=True)
+    probabilities = alternatives * q[:, None]
+    probabilities[np.arange(len(labels)), labels] = 1 - q
+
+    noisy = np.fromiter(
+        (rng.choice(nb_classes, p=row / row.sum()) for row in probabilities),
+        dtype=np.int64,
+        count=len(labels),
+    )
+    return noisy, float(np.mean(noisy != labels))
+
+
 def noisify(nb_classes, train_labels:list, noise_type=None, noise_rate=0, random_state=0):
 
     train_labels = np.expand_dims(train_labels, axis=1)
