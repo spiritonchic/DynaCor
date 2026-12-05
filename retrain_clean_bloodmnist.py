@@ -44,11 +44,14 @@ class FeatureDataset(Dataset):
 
 def main(args):
     num_classes = DATASET_CLASSES.get(args.dataset, NUM_CLASSES)
-    print(f"1. Загрузка маски шума из {args.mask_path}...")
-    if not os.path.exists(args.mask_path):
-        raise FileNotFoundError(f"Маска не найдена: {args.mask_path}. Сначала запустите DynaCor!")
-
-    mask = np.load(args.mask_path)
+    if args.no_filter:
+        print("1. Режим без фильтрации: обучаемся на всех train-примерах.")
+        mask = None
+    else:
+        print(f"1. Загрузка маски шума из {args.mask_path}...")
+        if not os.path.exists(args.mask_path):
+            raise FileNotFoundError(f"Маска не найдена: {args.mask_path}. Сначала запустите DynaCor!")
+        mask = np.load(args.mask_path)
     clean_dir_name = DATASET_DIRS.get(args.dataset, args.dataset.capitalize() + "_clean")
 
     # Отрезаем испорченные копии (cor), если они есть в маске
@@ -62,13 +65,17 @@ def main(args):
             orig_len = len(pickle.load(f)['train'][1])
 
     print(f"   Исходный размер датасета: {orig_len}")
-    if len(mask) > orig_len:
-        print(f"   Маска была длиннее ({len(mask)}). Обрезаем до оригиналов...")
-        mask = mask[:orig_len]
+    if args.no_filter:
+        clean_indices = np.arange(orig_len)
+        print(f"   Фильтрация отключена; для обучения: все {orig_len} train-примеров.")
+    else:
+        if len(mask) > orig_len:
+            print(f"   Маска была длиннее ({len(mask)}). Обрезаем до оригиналов...")
+            mask = mask[:orig_len]
 
-    clean_indices = np.where(mask == 0)[0]
-    print(f"   DynaCor отфильтровал {mask.sum()} шумных меток.")
-    print(f"   Осталось для обучения: {len(clean_indices)} из {len(mask)} картинок.")
+        clean_indices = np.where(mask == 0)[0]
+        print(f"   DynaCor отфильтровал {mask.sum()} шумных меток.")
+        print(f"   Осталось для обучения: {len(clean_indices)} из {len(mask)} картинок.")
 
     if is_resnet:
         print("\n2. Подготовка данных из папок (ResNet)...")
@@ -191,7 +198,8 @@ def main(args):
 
     print(f"{'=' * 60}")
     print(f"Лучшая точность на validation: {best_val_acc:.2f}%")
-    print(f"ИТОГ: Test accuracy ({args.net.upper()}) на отфильтрованном train: {test_acc:.2f}%")
+    train_scope = "полном train без фильтрации" if args.no_filter else "отфильтрованном train"
+    print(f"ИТОГ: Test accuracy ({args.net.upper()}) на {train_scope}: {test_acc:.2f}%")
     print(f"Test balanced accuracy: {test_balanced_acc:.2f}%")
     print(f"Test macro-F1: {test_macro_f1:.2f}%")
     print(f"{'=' * 60}")
@@ -205,6 +213,8 @@ if __name__ == "__main__":
     parser.add_argument('--batch_size', type=int, default=16, help='Batch size')
     parser.add_argument('--epochs', type=int, default=30, help='Количество эпох')
     parser.add_argument('--num_workers', type=int, default=4)
+    parser.add_argument('--no-filter', action='store_true',
+                        help='Обучать итоговую модель на всех train-примерах, не загружая маску')
     args = parser.parse_args()
 
     if args.mask_path is None:

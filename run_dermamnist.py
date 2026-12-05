@@ -33,6 +33,10 @@ def main():
         "--eval-only", action="store_true",
         help="Пропустить скачивание и DynaCor; использовать существующие данные и маску",
     )
+    parser.add_argument(
+        "--no-filter", action="store_true",
+        help="Пропустить DynaCor и обучить итоговую модель на всех train-примерах",
+    )
     args = parser.parse_args()
     if not 0 <= args.noise_rate < 1 or not 0 <= args.cor_rate < 1:
         parser.error("noise-rate и cor-rate должны быть в [0, 1)")
@@ -49,33 +53,38 @@ def main():
                 "--eval-only требует уже подготовленные train/val/test папки; не найдены: "
                 + ", ".join(missing_splits)
             )
-        if not MASK_PATH.is_file():
+        if not args.no_filter and not MASK_PATH.is_file():
             parser.error(
                 f"--eval-only требует маску {MASK_PATH}. Сначала запусти полный pipeline без --eval-only."
             )
-        print("--eval-only: скачивание и DynaCor пропущены; используется существующая маска.", flush=True)
+        mode = "без фильтрации" if args.no_filter else "с существующей маской"
+        print(f"--eval-only: скачивание и DynaCor пропущены; запуск {mode}.", flush=True)
     else:
         run_step("1/3 · Скачивание и подготовка DermaMNIST", [
             py, "-u", "prepare_dermamnist.py",
             "--noise-rate", str(args.noise_rate), "--seed", str(args.seed),
         ])
-        run_step("2/3 · DynaCor с симметричным шумом", [
-            py, "-u", "main.py", "--dataset", "dermamnist", "--net", "resnet50",
-            "--noise_type", "sym", "--noise_rate", str(args.noise_rate),
-            "--cor_rate", str(args.cor_rate), "--batch_size", str(args.batch_size),
-            "--num_epochs", str(args.epochs), "--num_workers", str(args.num_workers),
-            "--seed", str(args.seed), "--random_state", str(args.seed),
-        ])
+        if not args.no_filter:
+            run_step("2/3 · DynaCor с симметричным шумом", [
+                py, "-u", "main.py", "--dataset", "dermamnist", "--net", "resnet50",
+                "--noise_type", "sym", "--noise_rate", str(args.noise_rate),
+                "--cor_rate", str(args.cor_rate), "--batch_size", str(args.batch_size),
+                "--num_epochs", str(args.epochs), "--num_workers", str(args.num_workers),
+                "--seed", str(args.seed), "--random_state", str(args.seed),
+            ])
 
-    step_title = "Обучение на отфильтрованных данных и held-out test"
-    if not args.eval_only:
+    step_title = "Обучение без фильтрации и held-out test" if args.no_filter else \
+        "Обучение на отфильтрованных данных и held-out test"
+    if not args.eval_only and not args.no_filter:
         step_title = "3/3 · " + step_title
+    elif not args.eval_only and args.no_filter:
+        step_title = "2/2 · " + step_title
     run_step(step_title, [
         py, "-u", "retrain_clean_bloodmnist.py", "--dataset", "dermamnist",
         "--net", "resnet50", "--mask_path", str(MASK_PATH),
         "--batch_size", str(args.batch_size), "--epochs", str(args.eval_epochs),
         "--num_workers", str(args.num_workers),
-    ])
+    ] + (["--no-filter"] if args.no_filter else []))
 
 
 if __name__ == "__main__":
