@@ -27,6 +27,10 @@ def main():
     parser.add_argument("--eval-epochs", type=int, default=30, help="Эпохи обучения на отфильтрованных данных")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--num-workers", type=int, default=4)
+    parser.add_argument(
+        "--no-filter", action="store_true",
+        help="Пропустить DynaCor и обучить итоговую модель на всех train-примерах",
+    )
     args = parser.parse_args()
 
     if not 0 <= args.noise_rate < 1:
@@ -37,33 +41,40 @@ def main():
         parser.error("batch size и количество эпох должны быть положительными")
 
     py = sys.executable
-    run_step("1/3 · Скачивание и подготовка BloodMNIST", [
+    prep_title = "1/2 · Скачивание и подготовка BloodMNIST" if args.no_filter else \
+        "1/3 · Скачивание и подготовка BloodMNIST"
+    run_step(prep_title, [
         py, "-u", "prepare_bloodmnist.py",
         "--noise-rate", str(args.noise_rate), "--seed", str(args.seed),
     ])
 
-    run_step("2/3 · DynaCor с симметричным шумом", [
-        py, "-u", "main.py",
-        "--dataset", "bloodmnist",
-        "--net", "resnet50",
-        "--noise_type", "sym",
-        "--noise_rate", str(args.noise_rate),
-        "--cor_rate", str(args.cor_rate),
-        "--batch_size", str(args.batch_size),
-        "--num_epochs", str(args.epochs),
-        "--num_workers", str(args.num_workers),
-        "--seed", str(args.seed),
-        "--random_state", str(args.seed),
-    ])
+    if not args.no_filter:
+        run_step("2/3 · DynaCor с симметричным шумом", [
+            py, "-u", "main.py",
+            "--dataset", "bloodmnist",
+            "--net", "resnet50",
+            "--noise_type", "sym",
+            "--noise_rate", str(args.noise_rate),
+            "--cor_rate", str(args.cor_rate),
+            "--batch_size", str(args.batch_size),
+            "--num_epochs", str(args.epochs),
+            "--num_workers", str(args.num_workers),
+            "--seed", str(args.seed),
+            "--random_state", str(args.seed),
+        ])
 
-    run_step("3/3 · Проверка классификатора на отфильтрованном train", [
+    title = "Обучение без фильтрации и проверка на held-out test" if args.no_filter else \
+        "3/3 · Проверка классификатора на отфильтрованном train"
+    if args.no_filter:
+        title = "2/2 · " + title
+    run_step(title, [
         py, "-u", "retrain_clean_bloodmnist.py",
         "--dataset", "bloodmnist",
         "--net", "resnet50",
         "--mask_path", str(MASK_PATH),
         "--batch_size", str(args.batch_size),
         "--epochs", str(args.eval_epochs),
-    ])
+    ] + (["--no-filter"] if args.no_filter else []))
 
 
 if __name__ == "__main__":
