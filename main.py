@@ -534,10 +534,7 @@ def train_cluster(args, net, optimizer, loader, L):
 
 def eval_basedon_pair(args, net, loader, L):
     net.eval()
-    cor_labels = []
-    noise_labels = []
     q0 = []
-    zs = []
     with torch.no_grad():
         for data, noise_label, cor_label, _  in loader:
             data = Variable(data).cuda()
@@ -546,37 +543,32 @@ def eval_basedon_pair(args, net, loader, L):
             dist_sq = torch.sum(torch.pow(z.unsqueeze(1) - net.centers, 2), 2)  # N x 2
             q = net.get_q(dist_sq)
 
-            cor_labels.append(cor_label)
-            noise_labels.append(noise_label)
             q0.append(q[:, 0])
-            zs.append(z.cpu())
-    cor_labels = torch.cat(cor_labels, dim=0).numpy()
-    noise_labels = torch.cat(noise_labels, dim=0).numpy()
     q0 = torch.cat(q0, dim=0).cpu().numpy()
-    zs = torch.cat(zs, dim=0).cpu().numpy()
     
     noise_pred_bool = q0 > 0.5
     pred = noise_pred_bool.astype(int)
     
-    f1 = f1_score(noise_labels[L.org], pred[L.org])
-
-    
     if args.cor_rate == 0:
         metric = 0
-        return f1, metric, pred
+        return metric, pred
     
     else:
-        cor_n_pred = np.intersect1d(L.cor, bool2idx(noise_pred_bool))
-        org_c_pred = np.intersect1d(L.org_pair_cor, bool2idx(~noise_pred_bool))
-        
-        if cor_n_pred.shape[0] * org_c_pred.shape[0] > 0:
-            n_mean = np.mean(q0[cor_n_pred])
-            c_mean = np.mean(q0[org_c_pred])        
+        # Paper validation metric: compare noisy-cluster probabilities for
+        # predicted-noisy augmented examples and predicted-clean original ones.
+        # This uses only the known original/corrupted split and current model
+        # assignments; it does not inspect the ground-truth noise flags.
+        cor_noisy_probs = q0[L.cor][q0[L.cor] > 0.5]
+        org_clean_probs = q0[L.org][q0[L.org] <= 0.5]
+
+        if len(cor_noisy_probs) > 0 and len(org_clean_probs) > 0:
+            n_mean = np.mean(cor_noisy_probs)
+            c_mean = np.mean(org_clean_probs)
             metric = (n_mean - c_mean)**2
         else:
             metric = 0
 
-    return f1, metric, pred
+    return metric, pred
 
 
 def run_clustering(args, recorder):
@@ -652,19 +644,19 @@ def run_clustering(args, recorder):
         print("\n[baselines] Пропущено: нет CLIP-фич (args.clip_rep_path is None)\n")
 
     # ─── ДАЛЬШЕ ИДЕТ СТАНДАРТНЫЙ КОД DYNAcor ───
-    cor_label, noise_label = get_label(args, class_label_clean, class_label_noise)
-    L = lable_inform(cor_label, noise_label, logit_idx)
+    # Clustering receives only the known augmentation split. Do not pass the
+    # original noisy/clean-label comparison into its training or selection path.
+    num_total = len(class_label_clean)
+    cor_label = np.zeros(num_total, dtype=np.int64)
+    cor_label[args.num_org_samples:] = 1
+    cluster_targets = np.zeros(num_total, dtype=np.int64)
+    L = lable_inform(cor_label, cluster_targets, logit_idx)
 
-    dataset = cluster_dataset(dynamics, noise_label.tolist(), cor_label.tolist())
+    dataset = cluster_dataset(dynamics, cluster_targets.tolist(), cor_label.tolist())
     org_loader = get_loader(dataset, 'original', shuffle=False, num_workers=args.num_workers)
     cor_loader = get_loader(dataset, 'corrupt', shuffle=False, num_workers=args.num_workers)
     all_loader_for_eval = get_loader(dataset, 'all', shuffle=False, num_workers=args.num_workers)
     all_loader = get_loader(dataset, 'all', shuffle=True, drop_last=True, batch_size=1024, num_workers=args.num_workers)
-
-    f1_inits = 0
-    metric_init = 0
-    optimal_f1 = 0
-    optimal_epoch = 0
 
     net = oneD_CNN_cluster(dynamics.shape[-1], dynamics.shape[1], args.rep_dim)
     net = net.cuda()
@@ -672,32 +664,39 @@ def run_clustering(args, recorder):
 
     c_noisy, c_clean = init_centroid(args, net, cor_loader, org_loader)
     net.centers.data = torch.cat((c_noisy, c_clean), dim=0).to(net.centers.device)  # 2 x emb_dim
-    f1_init, metric, pred = eval_basedon_pair(args, net, all_loader_for_eval, L)
-
-    f1_inits += f1_init
-    metric_init += metric
+    metric, pred = eval_basedon_pair(args, net, all_loader_for_eval, L)
+    # The initial state is only a fallback. For cor_rate > 0, select a trained
+    # checkpoint solely by DynaCor's label-free validation metric, never by F1.
+    metric_best = -np.inf
     epoch_best = 0
-    metric_best = metric
-    f1_best = f1_init
     best_pred = pred
 
     for epoch in range(1, args.num_epochs_cluster + 1):
 
         l_cluster, l_sim = train_cluster(args, net, optimizer, all_loader, L)
 
-        f1, metric, pred = eval_basedon_pair(args, net, all_loader_for_eval, L)
+        metric, pred = eval_basedon_pair(args, net, all_loader_for_eval, L)
 
-        if f1 > optimal_f1:
-            optimal_f1 = f1
-            optimal_epoch = epoch
-            best_pred = pred
-        if metric > metric_best:
+        if args.cor_rate == 0 or metric > metric_best:
             metric_best = metric
             epoch_best = epoch
-            f1_best = f1
+            best_pred = pred
 
         print(
-            f'|Clustering| {epoch},f1:{f1:.3f}, metric:{metric:.5f}, loss_cluster:{l_cluster:.5f},loss_sim:{l_sim:.5f}, optimal_f1:{optimal_f1 * 100:.2f}@{optimal_epoch} # Best Epoch {epoch_best}, metric: {metric_best:.5f}, F1:{f1_best * 100:2f}')
+            f'|Clustering| {epoch}, metric:{metric:.5f}, loss_cluster:{l_cluster:.5f},'
+            f' loss_sim:{l_sim:.5f}, selected_epoch:{epoch_best}, selected_metric:{metric_best:.5f}')
+
+    # Ground-truth noise flags are used once, after selection, for a diagnostic
+    # score only. They do not determine the selected epoch or saved mask.
+    n_original = args.num_org_samples
+    true_noise = (
+        np.asarray(class_label_clean[:n_original])
+        != np.asarray(class_label_noise[:n_original])
+    ).astype(np.int64)
+    selected_f1 = f1_score(true_noise, best_pred[:n_original])
+    selection_rule = "fixed final epoch (cor_rate=0)" if args.cor_rate == 0 else "paper validation metric"
+    print(f"[CLUSTER] Маска выбрана: epoch={epoch_best}, rule={selection_rule}, metric={metric_best:.5f}")
+    print(f"[CLUSTER] Диагностический F1 после выбора маски: {selected_f1:.4f}")
     os.makedirs("./results", exist_ok=True)
     np.save(f"./results/dynacor_mask_{args.dataset}_{args.net}.npy", best_pred)
     print(f"[SAVE] Маска шума сохранена в ./results/dynacor_mask_{args.dataset}_{args.net}.npy")
