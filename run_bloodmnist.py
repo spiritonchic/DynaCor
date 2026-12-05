@@ -28,6 +28,10 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--num-workers", type=int, default=4)
     parser.add_argument(
+        "--eval-only", action="store_true",
+        help="Пропустить скачивание и DynaCor; использовать подготовленные данные",
+    )
+    parser.add_argument(
         "--no-filter", action="store_true",
         help="Пропустить DynaCor и обучить итоговую модель на всех train-примерах",
     )
@@ -41,14 +45,30 @@ def main():
         parser.error("batch size и количество эпох должны быть положительными")
 
     py = sys.executable
-    prep_title = "1/2 · Скачивание и подготовка BloodMNIST" if args.no_filter else \
-        "1/3 · Скачивание и подготовка BloodMNIST"
-    run_step(prep_title, [
-        py, "-u", "prepare_bloodmnist.py",
-        "--noise-rate", str(args.noise_rate), "--seed", str(args.seed),
-    ])
+    if args.eval_only:
+        data_root = PROJECT_DIR / "data" / "bloodmnist" / "BloodMNIST_clean"
+        required_splits = [data_root / split for split in ("train", "val", "test")]
+        missing_splits = [str(path) for path in required_splits if not path.is_dir()]
+        if missing_splits:
+            parser.error(
+                "--eval-only требует уже подготовленные train/val/test папки; не найдены: "
+                + ", ".join(missing_splits)
+            )
+        if not args.no_filter and not MASK_PATH.is_file():
+            parser.error(
+                f"--eval-only требует маску {MASK_PATH}. Сначала запусти полный pipeline без --eval-only."
+            )
+        mode = "без фильтрации" if args.no_filter else "с существующей маской"
+        print(f"--eval-only: скачивание и DynaCor пропущены; запуск {mode}.", flush=True)
+    else:
+        prep_title = "1/2 · Скачивание и подготовка BloodMNIST" if args.no_filter else \
+            "1/3 · Скачивание и подготовка BloodMNIST"
+        run_step(prep_title, [
+            py, "-u", "prepare_bloodmnist.py",
+            "--noise-rate", str(args.noise_rate), "--seed", str(args.seed),
+        ])
 
-    if not args.no_filter:
+    if not args.no_filter and not args.eval_only:
         run_step("2/3 · DynaCor с симметричным шумом", [
             py, "-u", "main.py",
             "--dataset", "bloodmnist",
@@ -64,8 +84,10 @@ def main():
         ])
 
     title = "Обучение без фильтрации и проверка на held-out test" if args.no_filter else \
-        "3/3 · Проверка классификатора на отфильтрованном train"
-    if args.no_filter:
+        "Проверка классификатора на отфильтрованном train"
+    if not args.eval_only and not args.no_filter:
+        title = "3/3 · " + title
+    elif not args.eval_only and args.no_filter:
         title = "2/2 · " + title
     run_step(title, [
         py, "-u", "retrain_clean_bloodmnist.py",
